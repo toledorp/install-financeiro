@@ -1,36 +1,24 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# INSTALL Central Financeira
 
-## Getting Started
+Base inicial com Next.js 15, App Router, TypeScript, Tailwind CSS e Shadcn UI.
 
-First, run the development server:
+## Desenvolvimento
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+A aplicacao fica disponivel em http://localhost:3000. Use `npm run build`, `npm run lint`, `npm run typecheck` e `npm run format:check` para verificar o projeto.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Estrutura
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `src/app`: paginas e futuros Route Handlers em `api`.
+- `src/components`: componentes compartilhados e componentes Shadcn em `ui`.
+- `src/lib`: utilitarios e preparacao para autenticacao em `auth`.
+- `src/services`: regras e orquestracao de servicos.
+- `src/repositories`: acesso a dados.
+- `src/hooks`: hooks compartilhados.
+- `src/types`: tipos compartilhados.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+O driver MongoDB esta instalado para uma integracao futura com o Atlas; nenhuma conexao e criada nesta etapa. Quando necessario, copie `.env.example` para `.env.local` e configure as variaveis localmente ou na Vercel. Nunca versione credenciais. Autenticacao e endpoints ainda nao foram implementados.
