@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -17,6 +20,7 @@ import {
   ListFilter,
   Menu,
   ReceiptText,
+  RefreshCw,
   Settings2,
   Upload,
   WalletCards,
@@ -43,45 +47,66 @@ const navigation = [
   { label: "Plano de Contas", icon: BookOpen },
 ];
 
+interface DashboardData {
+  receitas: number;
+  despesas: number;
+  saldo: number;
+  aberto: number;
+  totalLancamentos: number;
+}
+
+type DashboardState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "success"; data: DashboardData };
+
+const currency = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+const numberFormatter = new Intl.NumberFormat("pt-BR");
+
 const metrics: {
   label: string;
-  value: string;
+  key: keyof DashboardData;
   detail: string;
   icon: LucideIcon;
   iconClass: string;
-  detailClass: string;
 }[] = [
   {
     label: "Receitas",
-    value: "R$ 128.450,00",
-    detail: "+12,4% em relação ao mês anterior",
+    key: "receitas",
+    detail: "Total de receitas",
     icon: ArrowDownLeft,
     iconClass: "bg-[#e6f4ee] text-[#26815f]",
-    detailClass: "text-[#25815e]",
   },
   {
     label: "Despesas",
-    value: "R$ 76.320,00",
-    detail: "+5,2% em relação ao mês anterior",
+    key: "despesas",
+    detail: "Total de despesas",
     icon: ArrowUpRight,
     iconClass: "bg-[#fceee9] text-[#c66b4e]",
-    detailClass: "text-[#c66b4e]",
   },
   {
     label: "Resultado",
-    value: "R$ 52.130,00",
-    detail: "+18,6% em relação ao mês anterior",
+    key: "saldo",
+    detail: "Receitas menos despesas",
     icon: CircleDollarSign,
     iconClass: "bg-[#e8f1f0] text-[#357f78]",
-    detailClass: "text-[#25815e]",
   },
   {
-    label: "Contas a pagar",
-    value: "R$ 24.850,00",
-    detail: "8 contas com vencimento no mês",
+    label: "Em aberto",
+    key: "aberto",
+    detail: "Total de lançamentos em aberto",
     icon: WalletCards,
     iconClass: "bg-[#fbf2df] text-[#b6812c]",
-    detailClass: "text-[#858b88]",
+  },
+  {
+    label: "Total de Lançamentos",
+    key: "totalLancamentos",
+    detail: "Todos os lançamentos",
+    icon: ReceiptText,
+    iconClass: "bg-[#eaf0f6] text-[#557895]",
   },
 ];
 const chartData = [
@@ -213,7 +238,13 @@ function SidebarContent() {
   );
 }
 
-function MetricCard({ metric }: { metric: (typeof metrics)[number] }) {
+function MetricCard({
+  metric,
+  state,
+}: {
+  metric: (typeof metrics)[number];
+  state: DashboardState;
+}) {
   const Icon = metric.icon;
   return (
     <Card className="rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0">
@@ -228,18 +259,58 @@ function MetricCard({ metric }: { metric: (typeof metrics)[number] }) {
             <Icon className="size-[18px]" strokeWidth={1.8} />
           </span>
         </div>
-        <div className="mt-4 whitespace-nowrap text-[22px] font-semibold tracking-normal text-[#263b33]">
-          {metric.value}
+        <div className="mt-4 break-words text-[22px] font-semibold tracking-normal text-[#263b33]">
+          {state.status === "success"
+            ? metric.key === "totalLancamentos"
+              ? numberFormatter.format(state.data[metric.key])
+              : currency.format(state.data[metric.key])
+            : "—"}
         </div>
-        <p className={`mt-2 text-[11px] ${metric.detailClass}`}>
-          {metric.detail}
-        </p>
+        <p className="mt-2 text-[11px] text-[#858b88]">{metric.detail}</p>
       </CardContent>
     </Card>
   );
 }
 
 export default function Home() {
+  const [state, setState] = useState<DashboardState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadDashboard() {
+      try {
+        const response = await fetch("/api/dashboard", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.data) {
+          throw new Error(
+            typeof result.error === "string"
+              ? result.error
+              : "Não foi possível carregar os indicadores.",
+          );
+        }
+        setState({ status: "success", data: result.data });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setState({
+            status: "error",
+            message:
+              error instanceof Error
+                ? error.message
+                : "Não foi possível carregar os indicadores.",
+          });
+        }
+      }
+    }
+
+    void loadDashboard();
+    return () => controller.abort();
+  }, [attempt]);
+
   return (
     <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[240px] border-r border-[#e9eeeb] lg:block">
@@ -315,30 +386,58 @@ export default function Home() {
               </p>
             </div>
             <div className="flex h-9 items-center gap-2 rounded-md border border-[#e3eae6] bg-white px-3 text-xs font-medium text-[#66786e]">
-              <CalendarDays className="size-4 text-[#779086]" /> Dezembro de
-              2026
+              <CalendarDays className="size-4 text-[#779086]" /> Todos os
+              períodos
             </div>
           </div>
           <div className="mt-7 flex flex-wrap items-center justify-between gap-2 border-b border-[#e5ebe7] pb-3">
             <h2 className="text-sm font-semibold">
               Resumo financeiro{" "}
               <span className="ml-2 text-xs font-normal text-[#9aa69f]">
-                / Dezembro 2026
+                / Todos os períodos
               </span>
             </h2>
-            <Badge
-              variant="outline"
-              className="rounded-md border-[#e5ebe7] bg-white text-[10px] font-medium text-[#8b9991]"
-            >
-              Dados demonstrativos
-            </Badge>
+            {state.status === "success" && (
+              <Badge
+                variant="outline"
+                className="rounded-md border-[#e5ebe7] bg-white text-[10px] font-medium text-[#8b9991]"
+              >
+                {state.data.totalLancamentos}{" "}
+                {state.data.totalLancamentos === 1
+                  ? "lançamento"
+                  : "lançamentos"}
+              </Badge>
+            )}
           </div>
+          {state.status === "loading" && (
+            <p role="status" className="mt-4 text-sm text-[#718078]">
+              Carregando indicadores...
+            </p>
+          )}
+          {state.status === "error" && (
+            <div
+              role="alert"
+              className="mt-4 flex flex-wrap items-center gap-3 text-sm text-[#a85343]"
+            >
+              <span>{state.message}</span>
+              <Button
+                variant="outline"
+                className="border-[#dfe8e2] text-[#35785b]"
+                onClick={() => {
+                  setState({ status: "loading" });
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                <RefreshCw /> Tentar novamente
+              </Button>
+            </div>
+          )}
           <section
             aria-label="Indicadores financeiros"
-            className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+            className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
           >
             {metrics.map((metric) => (
-              <MetricCard key={metric.label} metric={metric} />
+              <MetricCard key={metric.label} metric={metric} state={state} />
             ))}
           </section>
           <div className="mt-7 grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)]">
@@ -349,7 +448,7 @@ export default function Home() {
                     Fluxo financeiro
                   </h2>
                   <p className="mt-1 text-xs text-[#99a59e]">
-                    Receitas e despesas ao longo do tempo
+                    Receitas e despesas ao longo do tempo · Dados demonstrativos
                   </p>
                 </div>
                 <span className="rounded-md border border-[#e8edea] px-2.5 py-1.5 text-[11px] text-[#77867d]">
@@ -414,7 +513,7 @@ export default function Home() {
                     Despesas por categoria
                   </h2>
                   <p className="mt-1 text-xs text-[#99a59e]">
-                    Distribuição neste mês
+                    Distribuição demonstrativa
                   </p>
                 </div>
                 <span className="rounded-md bg-[#f4f7f5] p-2 text-[#91a198]">
@@ -468,7 +567,7 @@ export default function Home() {
                   Últimas movimentações
                 </h2>
                 <p className="mt-1 text-xs text-[#99a59e]">
-                  Acompanhe as movimentações mais recentes
+                  Movimentações demonstrativas
                 </p>
               </div>
               <span className="flex items-center gap-1 text-xs font-medium text-[#43876b]">
