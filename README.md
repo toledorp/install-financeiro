@@ -21,4 +21,6 @@ A aplicacao fica disponivel em http://localhost:3000. Use `npm run build`, `npm 
 - `src/hooks`: hooks compartilhados.
 - `src/types`: tipos compartilhados.
 
-O driver MongoDB esta instalado para uma integracao futura com o Atlas; nenhuma conexao e criada nesta etapa. Quando necessario, copie `.env.example` para `.env.local` e configure as variaveis localmente ou na Vercel. Nunca versione credenciais. Autenticacao e endpoints ainda nao foram implementados.
+Configure `MONGODB_URI` em `.env.local` com a string de conexao do MongoDB. O banco usado e o indicado na URI; sem um nome, o MongoDB usa `test`. Nunca versione credenciais.
+
+Se consultas DNS SRV falharem no ambiente local, defina opcionalmente `MONGODB_DNS_SERVERS=1.1.1.1,8.8.8.8` e reinicie o servidor. Essa configuracao altera os servidores DNS usados pelo processo Node para consultas DNS. O endereco IP da aplicacao tambem precisa estar autorizado na lista de acesso do Atlas.

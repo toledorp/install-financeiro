@@ -4,12 +4,24 @@ import Transaction from "@/models/Transaction";
 
 export const runtime = "nodejs";
 
+function isValidOptionalDate(value: unknown): boolean {
+  if (value === undefined || value === null || value === "") return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
 export async function GET() {
   try {
     const { connectDB } = await import("@/lib/mongodb");
     await connectDB();
 
-    const transactions = await Transaction.find().sort({ createdAt: -1 }).lean();
+    const transactions = await Transaction.find()
+      .sort({ createdAt: -1 })
+      .lean();
 
     return Response.json({
       success: true,
@@ -57,18 +69,46 @@ export async function POST(request: Request) {
     observacoes,
   } = body as Record<string, unknown>;
 
+  if (
+    typeof descricao !== "string" ||
+    !descricao.trim() ||
+    descricao.trim().length > 500 ||
+    typeof valor !== "number" ||
+    !Number.isFinite(valor) ||
+    valor <= 0 ||
+    ![
+      "Receita",
+      "Despesa",
+      "Transferencia",
+      "Emprestimo",
+      "Investimento",
+    ].includes(String(tipo)) ||
+    !["Pago", "Aberto", "Vencido"].includes(String(status)) ||
+    !isValidOptionalDate(dataVencimento) ||
+    !isValidOptionalDate(dataPagamento)
+  ) {
+    return Response.json(
+      {
+        success: false,
+        error:
+          "Informe tipo, status, descrição, valor positivo e datas válidos.",
+      },
+      { status: 400 },
+    );
+  }
+
   try {
     const transaction = new Transaction({
       tipo,
-      descricao,
+      descricao: descricao.trim(),
       fornecedor,
       centroCusto,
       planoContas,
       formaPagamento,
       valor,
       status,
-      dataVencimento,
-      dataPagamento,
+      dataVencimento: dataVencimento || undefined,
+      dataPagamento: dataPagamento || undefined,
       observacoes,
     });
     await transaction.validate();

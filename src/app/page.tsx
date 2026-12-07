@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleDollarSign,
-  Clock3,
   FileBarChart2,
   FolderKanban,
   LayoutDashboard,
@@ -109,48 +108,16 @@ const metrics: {
     iconClass: "bg-[#eaf0f6] text-[#557895]",
   },
 ];
-const chartData = [
-  { month: "Jul", income: 52, expense: 38 },
-  { month: "Ago", income: 65, expense: 44 },
-  { month: "Set", income: 59, expense: 38 },
-  { month: "Out", income: 76, expense: 52 },
-  { month: "Nov", income: 70, expense: 46 },
-  { month: "Dez", income: 85.63, expense: 50.88 },
-];
-const transactions = [
-  {
-    name: "Projeto de instalação",
-    category: "Receita de serviços",
-    date: "02 dez, 2026",
-    value: "+ R$ 12.500,00",
-    status: "Recebido",
-    income: true,
-  },
-  {
-    name: "Fornecedor de materiais",
-    category: "Fornecedores",
-    date: "02 dez, 2026",
-    value: "− R$ 4.280,00",
-    status: "Pago",
-    income: false,
-  },
-  {
-    name: "Serviços de manutenção",
-    category: "Receita de serviços",
-    date: "01 dez, 2026",
-    value: "+ R$ 8.750,00",
-    status: "Recebido",
-    income: true,
-  },
-  {
-    name: "Despesas operacionais",
-    category: "Administrativo",
-    date: "01 dez, 2026",
-    value: "− R$ 2.150,00",
-    status: "Pago",
-    income: false,
-  },
-];
+type DashboardTransaction = {
+  _id: string;
+  tipo?: string;
+  descricao: string;
+  centroCusto?: string;
+  planoContas?: string;
+  valor: number;
+  status?: string;
+  createdAt?: string;
+};
 
 function Brand() {
   return (
@@ -275,17 +242,35 @@ function MetricCard({
 export default function Home() {
   const [state, setState] = useState<DashboardState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [transactions, setTransactions] = useState<DashboardTransaction[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadDashboard() {
       try {
-        const response = await fetch("/api/dashboard", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        const result = await response.json();
+        const [response, transactionsResponse] = await Promise.all([
+          fetch("/api/dashboard", {
+            cache: "no-store",
+            signal: controller.signal,
+          }),
+          fetch("/api/transactions", {
+            cache: "no-store",
+            signal: controller.signal,
+          }),
+        ]);
+        const [result, transactionsResult] = await Promise.all([
+          response.json(),
+          transactionsResponse.json(),
+        ]);
+        if (
+          !transactionsResponse.ok ||
+          !transactionsResult.success ||
+          !Array.isArray(transactionsResult.data)
+        ) {
+          throw new Error("Não foi possível carregar os lançamentos.");
+        }
+        setTransactions(transactionsResult.data);
         if (!response.ok || !result.success || !result.data) {
           throw new Error(
             typeof result.error === "string"
@@ -440,204 +425,170 @@ export default function Home() {
               <MetricCard key={metric.label} metric={metric} state={state} />
             ))}
           </section>
-          <div className="mt-7 grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)]">
-            <section className="min-w-0 rounded-lg border border-[#e7ece9] bg-white p-5 sm:p-6">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-[15px] font-semibold">
-                    Fluxo financeiro
-                  </h2>
-                  <p className="mt-1 text-xs text-[#99a59e]">
-                    Receitas e despesas ao longo do tempo · Dados demonstrativos
-                  </p>
-                </div>
-                <span className="rounded-md border border-[#e8edea] px-2.5 py-1.5 text-[11px] text-[#77867d]">
-                  Últimos 6 meses
-                </span>
-              </div>
-              <div className="mt-7 flex items-center gap-5 text-[11px] text-[#829087]">
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-[#448e70]" /> Receitas
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-[#c4d9ce]" /> Despesas
-                </span>
-              </div>
-              <div
-                className="mt-5 flex h-[210px] gap-3"
-                role="img"
-                aria-label="Gráfico demonstrativo de receitas e despesas entre julho e dezembro de 2026"
-              >
-                <div className="flex h-[180px] flex-col justify-between text-[10px] text-[#a2ada7]">
-                  <span>150k</span>
-                  <span>100k</span>
-                  <span>50k</span>
-                  <span>0</span>
-                </div>
-                <div className="relative flex-1">
-                  <div className="absolute inset-x-0 top-0 flex h-[180px] flex-col justify-between">
-                    <span className="border-t border-dashed border-[#edf1ee]" />
-                    <span className="border-t border-dashed border-[#edf1ee]" />
-                    <span className="border-t border-dashed border-[#edf1ee]" />
-                    <span className="border-t border-[#edf1ee]" />
-                  </div>
-                  <div className="relative grid h-full grid-cols-6 gap-2">
-                    {chartData.map((item) => (
-                      <div
-                        key={item.month}
-                        className="flex min-w-0 flex-col items-center"
-                      >
-                        <div className="flex h-[180px] w-full items-end justify-center gap-1 sm:gap-2">
-                          <div
-                            className="w-full max-w-[23px] rounded-t-sm bg-[#448e70]"
-                            style={{ height: `${item.income}%` }}
-                          />
-                          <div
-                            className="w-full max-w-[23px] rounded-t-sm bg-[#c4d9ce]"
-                            style={{ height: `${item.expense}%` }}
-                          />
-                        </div>
-                        <span className="mt-3 text-[10px] text-[#9ba8a0]">
-                          {item.month}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
-            <section className="rounded-lg border border-[#e7ece9] bg-white p-5 sm:p-6">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h2 className="text-[15px] font-semibold">
-                    Despesas por categoria
-                  </h2>
-                  <p className="mt-1 text-xs text-[#99a59e]">
-                    Distribuição demonstrativa
-                  </p>
-                </div>
-                <span className="rounded-md bg-[#f4f7f5] p-2 text-[#91a198]">
-                  <BarChart3 className="size-4" />
-                </span>
-              </div>
-              <div className="flex flex-col items-center pt-6">
-                <div
-                  className="flex size-[150px] items-center justify-center rounded-full"
-                  style={{
-                    background:
-                      "conic-gradient(#4b9073 0% 40%, #96bbaa 40% 68%, #e5bf74 68% 87%, #e5ebe7 87% 100%)",
-                  }}
-                  role="img"
-                  aria-label="Despesas demonstrativas: fornecedores 40%, pessoal 28%, operacional 19%, outros 13%"
-                >
-                  <div className="flex size-[112px] flex-col items-center justify-center rounded-full bg-white">
-                    <span className="text-[10px] text-[#9aa69f]">
-                      Total de despesas
-                    </span>
-                    <span className="mt-1 text-[17px] font-semibold">
-                      R$ 76.320
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <div className="mt-7 grid grid-cols-2 gap-x-3 gap-y-3 text-[11px] text-[#718078]">
-                {[
-                  { name: "Fornecedores", value: "40%", color: "bg-[#4b9073]" },
-                  { name: "Pessoal", value: "28%", color: "bg-[#96bbaa]" },
-                  { name: "Operacional", value: "19%", color: "bg-[#e5bf74]" },
-                  { name: "Outros", value: "13%", color: "bg-[#dce5df]" },
-                ].map((item) => (
-                  <div key={item.name} className="flex items-center gap-2">
-                    <span
-                      className={`size-2 shrink-0 rounded-full ${item.color}`}
-                    />
-                    <span className="min-w-0 flex-1">{item.name}</span>
-                    <span className="font-semibold text-[#52645a]">
-                      {item.value}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-          <section className="mt-5 overflow-hidden rounded-lg border border-[#e7ece9] bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1ee] px-5 py-5 sm:px-6">
-              <div>
-                <h2 className="text-[15px] font-semibold">
-                  Últimas movimentações
-                </h2>
-                <p className="mt-1 text-xs text-[#99a59e]">
-                  Movimentações demonstrativas
-                </p>
-              </div>
-              <span className="flex items-center gap-1 text-xs font-medium text-[#43876b]">
-                Atividade recente <ArrowRight className="size-3.5" />
-              </span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left">
-                <thead className="bg-[#fafbfa] text-[10px] font-semibold tracking-[0.04em] text-[#a0aca5]">
-                  <tr>
-                    <th className="px-6 py-3">DESCRIÇÃO</th>
-                    <th className="px-4 py-3">DATA</th>
-                    <th className="px-4 py-3">STATUS</th>
-                    <th className="px-6 py-3 text-right">VALOR</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.map((transaction) => (
-                    <tr
-                      key={transaction.name}
-                      className="border-t border-[#f0f3f1]"
-                    >
-                      <td className="px-6 py-3.5">
-                        <div className="flex items-center gap-3">
-                          <span
-                            className={`flex size-9 shrink-0 items-center justify-center rounded-md ${transaction.income ? "bg-[#eaf5ef] text-[#4c9975]" : "bg-[#fcf1ec] text-[#d18c6f]"}`}
-                          >
-                            {transaction.income ? (
-                              <ArrowDownLeft className="size-4" />
-                            ) : (
-                              <ArrowUpRight className="size-4" />
-                            )}
-                          </span>
-                          <div>
-                            <p className="text-xs font-semibold text-[#46584d]">
-                              {transaction.name}
-                            </p>
-                            <p className="mt-1 text-[11px] text-[#a1aca5]">
-                              {transaction.category}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 text-xs text-[#8a9890]">
-                        {transaction.date}
-                      </td>
-                      <td className="px-4">
-                        <Badge className="rounded-md bg-[#edf6f0] px-2 text-[10px] font-medium text-[#599675]">
-                          {transaction.status}
-                        </Badge>
-                      </td>
-                      <td
-                        className={`px-6 text-right text-xs font-semibold ${transaction.income ? "text-[#438b69]" : "text-[#53635a]"}`}
-                      >
-                        {transaction.value}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#a3aea7]">
-            <span>INSTALL Central Financeira</span>
-            <span className="flex items-center gap-1.5">
-              <Clock3 className="size-3" /> Visão demonstrativa
-            </span>
-          </div>
+          <p className="mt-3 text-xs text-[#718078]">
+            Receitas, despesas e resultado consideram apenas lançamentos desses
+            tipos. Transferências, empréstimos e investimentos entram na
+            contagem total e, quando em aberto, no valor em aberto.
+          </p>
+          {state.status === "success" && (
+            <DashboardDetails transactions={transactions} />
+          )}
         </main>
       </div>
     </div>
+  );
+}
+
+function DashboardDetails({
+  transactions,
+}: {
+  transactions: DashboardTransaction[];
+}) {
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - (5 - index));
+    const entries = transactions.filter((item) => {
+      if (!item.createdAt) return false;
+      const created = new Date(item.createdAt);
+      return (
+        created.getFullYear() === date.getFullYear() &&
+        created.getMonth() === date.getMonth()
+      );
+    });
+    return {
+      label: date.toLocaleDateString("pt-BR", {
+        month: "short",
+        year: "2-digit",
+      }),
+      receitas: entries
+        .filter((item) => item.tipo === "Receita")
+        .reduce((sum, item) => sum + item.valor, 0),
+      despesas: entries
+        .filter((item) => item.tipo === "Despesa")
+        .reduce((sum, item) => sum + item.valor, 0),
+    };
+  });
+  const categories = new Map<string, number>();
+  for (const item of transactions) {
+    if (item.tipo === "Despesa") {
+      const category = item.planoContas || item.centroCusto || "Sem categoria";
+      categories.set(category, (categories.get(category) || 0) + item.valor);
+    }
+  }
+  const expenses = [...categories.entries()].sort((a, b) => b[1] - a[1]);
+  return (
+    <>
+      <div className="mt-7 grid gap-5 xl:grid-cols-2">
+        <section className="rounded-lg border border-[#e7ece9] bg-white p-6">
+          <h2 className="text-[15px] font-semibold">Fluxo financeiro</h2>
+          <p className="mt-1 text-xs text-[#718078]">
+            Receitas e despesas por mês de criação, últimos 6 meses
+          </p>
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-[#718078]">
+                  <th>Mês</th>
+                  <th className="text-right">Receitas</th>
+                  <th className="text-right">Despesas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {months.map((month) => (
+                  <tr key={month.label} className="border-t border-[#edf1ee]">
+                    <td className="py-3">{month.label}</td>
+                    <td className="text-right">
+                      {currency.format(month.receitas)}
+                    </td>
+                    <td className="text-right">
+                      {currency.format(month.despesas)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section className="rounded-lg border border-[#e7ece9] bg-white p-6">
+          <h2 className="text-[15px] font-semibold">Despesas por categoria</h2>
+          <p className="mt-1 text-xs text-[#718078]">
+            Agrupadas por plano de contas ou centro de custo
+          </p>
+          {expenses.length === 0 ? (
+            <p className="mt-6 text-sm text-[#718078]">
+              Nenhuma despesa registrada.
+            </p>
+          ) : (
+            <ul className="mt-5 divide-y divide-[#edf1ee]">
+              {expenses.map(([name, value]) => (
+                <li
+                  key={name}
+                  className="flex justify-between gap-4 py-3 text-sm"
+                >
+                  <span>{name}</span>
+                  <span>{currency.format(value)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+      <section className="mt-5 overflow-hidden rounded-lg border border-[#e7ece9] bg-white">
+        <div className="flex items-center justify-between gap-3 border-b border-[#edf1ee] p-6">
+          <div>
+            <h2 className="text-[15px] font-semibold">Últimas movimentações</h2>
+            <p className="mt-1 text-xs text-[#718078]">
+              Lançamentos mais recentes
+            </p>
+          </div>
+          <Link
+            href="/lancamentos"
+            className="flex items-center gap-1 text-xs font-medium text-[#43876b]"
+          >
+            Ver lançamentos <ArrowRight className="size-3.5" />
+          </Link>
+        </div>
+        {transactions.length === 0 ? (
+          <p className="p-6 text-sm text-[#718078]">
+            Nenhum lançamento registrado.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead className="bg-[#fafbfa] text-xs text-[#718078]">
+                <tr>
+                  <th className="p-4">Descrição</th>
+                  <th>Data de criação</th>
+                  <th>Status</th>
+                  <th className="p-4 text-right">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.slice(0, 5).map((item) => (
+                  <tr key={item._id} className="border-t border-[#edf1ee]">
+                    <td className="p-4">
+                      {item.descricao}
+                      <span className="block text-xs text-[#718078]">
+                        {item.tipo || "Sem tipo"}
+                      </span>
+                    </td>
+                    <td>
+                      {item.createdAt
+                        ? new Date(item.createdAt).toLocaleDateString("pt-BR")
+                        : "?"}
+                    </td>
+                    <td>{item.status || "?"}</td>
+                    <td className="p-4 text-right">
+                      {currency.format(item.valor)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
   );
 }

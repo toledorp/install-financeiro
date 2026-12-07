@@ -1,4 +1,5 @@
 import mongooseInstance from "mongoose";
+import { promises as dnsPromises, setServers } from "node:dns";
 
 const MONGODB_URI = process.env.MONGODB_URI;
 
@@ -25,6 +26,15 @@ export async function connectDB() {
   }
 
   if (!cached.promise) {
+    const dnsServers = process.env.MONGODB_DNS_SERVERS?.split(",")
+      .map((server) => server.trim())
+      .filter(Boolean);
+
+    if (dnsServers?.length) {
+      setServers(dnsServers);
+      dnsPromises.setServers(dnsServers);
+    }
+
     cached.promise = mongooseInstance.connect(mongodbUri, {
       bufferCommands: false,
     });

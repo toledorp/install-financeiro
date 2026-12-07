@@ -29,6 +29,8 @@ type Transaction = {
   centroCusto?: string;
   valor: number;
   status?: string;
+  dataVencimento?: string;
+  dataPagamento?: string;
   createdAt: string;
 };
 
@@ -47,6 +49,14 @@ const dateFormatter = new Intl.DateTimeFormat("pt-BR");
 function formatDate(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
+}
+
+function formatCalendarDate(value?: string) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" }).format(date);
 }
 
 export default function LancamentosPage() {
@@ -216,6 +226,12 @@ export default function LancamentosPage() {
                     <TableHead className="px-4 text-xs text-[#87958d]">
                       Status
                     </TableHead>
+                    <TableHead className="px-4 text-xs text-[#87958d]">
+                      Vencimento
+                    </TableHead>
+                    <TableHead className="px-4 text-xs text-[#87958d]">
+                      Pagamento
+                    </TableHead>
                     <TableHead className="px-6 text-xs text-[#87958d]">
                       Data de criação
                     </TableHead>
@@ -252,6 +268,12 @@ export default function LancamentosPage() {
                         ) : (
                           "—"
                         )}
+                      </TableCell>
+                      <TableCell className="px-4 py-4 text-[#718078]">
+                        {formatCalendarDate(transaction.dataVencimento)}
+                      </TableCell>
+                      <TableCell className="px-4 py-4 text-[#718078]">
+                        {formatCalendarDate(transaction.dataPagamento)}
                       </TableCell>
                       <TableCell className="px-6 py-4 text-[#718078]">
                         {formatDate(transaction.createdAt)}
