@@ -20,13 +20,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 type SubmitState = "idle" | "loading" | "success" | "error";
@@ -62,8 +55,8 @@ function Field({
 
 export default function NovoLancamentoPage() {
   const router = useRouter();
-  const [tipo, setTipo] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [tipo, setTipo] = useState("");
+  const [status, setStatus] = useState("");
   const [submitState, setSubmitState] = useState<SubmitState>("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,8 +81,16 @@ export default function NovoLancamentoPage() {
     const valor = (form.elements.namedItem("valor") as HTMLInputElement)
       .valueAsNumber;
 
-    if (!descricao || !Number.isFinite(valor)) {
-      setErrorMessage("Informe uma descrição e um valor válidos.");
+    if (
+      !descricao ||
+      !tipo ||
+      !status ||
+      !Number.isFinite(valor) ||
+      valor <= 0
+    ) {
+      setErrorMessage(
+        "Informe tipo, status, descrição e valor positivo válidos.",
+      );
       setSubmitState("error");
       return;
     }
@@ -116,6 +117,8 @@ export default function NovoLancamentoPage() {
           formaPagamento: optionalValue("formaPagamento"),
           valor,
           status: status || undefined,
+          dataVencimento: optionalValue("dataVencimento"),
+          dataPagamento: optionalValue("dataPagamento"),
           observacoes: optionalValue("observacoes"),
         }),
       });
@@ -203,36 +206,35 @@ export default function NovoLancamentoPage() {
           <CardContent className="p-5 sm:p-6">
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="tipo" label="Tipo">
-                  <Select value={tipo} onValueChange={setTipo}>
-                    <SelectTrigger id="tipo" className={`${inputClass} w-full`}>
-                      <SelectValue placeholder="Selecione o tipo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Receita">Receita</SelectItem>
-                      <SelectItem value="Despesa">Despesa</SelectItem>
-                      <SelectItem value="Transferencia">
-                        Transferência
-                      </SelectItem>
-                      <SelectItem value="Emprestimo">Empréstimo</SelectItem>
-                      <SelectItem value="Investimento">Investimento</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <Field id="tipo" label="Tipo" required>
+                  <select
+                    id="tipo"
+                    value={tipo}
+                    onChange={(event) => setTipo(event.target.value)}
+                    required
+                    className={`${inputClass} w-full border px-3 text-sm`}
+                  >
+                    <option value="">Selecione o tipo</option>
+                    <option value="Receita">Receita</option>
+                    <option value="Despesa">Despesa</option>
+                    <option value="Transferencia">Transferência</option>
+                    <option value="Emprestimo">Empréstimo</option>
+                    <option value="Investimento">Investimento</option>
+                  </select>
                 </Field>
-                <Field id="status" label="Status">
-                  <Select value={status} onValueChange={setStatus}>
-                    <SelectTrigger
-                      id="status"
-                      className={`${inputClass} w-full`}
-                    >
-                      <SelectValue placeholder="Selecione o status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Pago">Pago</SelectItem>
-                      <SelectItem value="Aberto">Aberto</SelectItem>
-                      <SelectItem value="Vencido">Vencido</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <Field id="status" label="Status" required>
+                  <select
+                    id="status"
+                    value={status}
+                    onChange={(event) => setStatus(event.target.value)}
+                    required
+                    className={`${inputClass} w-full border px-3 text-sm`}
+                  >
+                    <option value="">Selecione o status</option>
+                    <option value="Pago">Pago</option>
+                    <option value="Aberto">Aberto</option>
+                    <option value="Vencido">Vencido</option>
+                  </select>
                 </Field>
                 <div className="sm:col-span-2">
                   <Field id="descricao" label="Descrição" required>
@@ -252,6 +254,7 @@ export default function NovoLancamentoPage() {
                     name="valor"
                     type="number"
                     step="0.01"
+                    min="0.01"
                     required
                     className={inputClass}
                     placeholder="0,00"
@@ -263,6 +266,22 @@ export default function NovoLancamentoPage() {
                     name="fornecedor"
                     className={inputClass}
                     placeholder="Nome do fornecedor"
+                  />
+                </Field>
+                <Field id="dataVencimento" label="Data de vencimento">
+                  <Input
+                    id="dataVencimento"
+                    name="dataVencimento"
+                    type="date"
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="dataPagamento" label="Data de pagamento">
+                  <Input
+                    id="dataPagamento"
+                    name="dataPagamento"
+                    type="date"
+                    className={inputClass}
                   />
                 </Field>
                 <Field id="centroCusto" label="Centro de custo">
