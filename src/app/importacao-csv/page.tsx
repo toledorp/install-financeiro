@@ -1,0 +1,166 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { ArrowLeft, BarChart3, CheckCircle2, Download, FileUp, Upload, XCircle } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+
+type ImportRow = {
+  tipo: string;
+  descricao: string;
+  fornecedor?: string;
+  centroCusto?: string;
+  planoContas?: string;
+  formaPagamento?: string;
+  valor: number;
+  status: string;
+  dataVencimento?: string;
+  dataPagamento?: string;
+  observacoes?: string;
+};
+
+type PreviewRow = ImportRow & { line: number; error?: string };
+
+const requiredHeaders = ["tipo", "descricao", "valor", "status"];
+
+function splitCsv(text: string) {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (const char of text.replace(/^\uFEFF/, "")) {
+    if (char === '"') quoted = !quoted;
+    else if (char === "," && !quoted) { row.push(cell.trim()); cell = ""; }
+    else if (char === "\n" && !quoted) { row.push(cell.trim()); if (row.some(Boolean)) rows.push(row); row = []; cell = ""; }
+    else if (char !== "\r") cell += char;
+  }
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+function parseNumber(value: string) {
+  const normalized = value.includes(",") ? value.replace(/\./g, "").replace(",", ".") : value;
+  return Number(normalized);
+}
+
+function parseCsv(text: string): PreviewRow[] {
+  const rows = splitCsv(text);
+  if (rows.length < 2) throw new Error("O CSV precisa ter cabeçalho e pelo menos uma linha.");
+  const header = rows[0].map((value) => value.replace(/^"|"$/g, ""));
+  const missing = requiredHeaders.filter((name) => !header.includes(name));
+  if (missing.length) throw new Error(`Colunas obrigatórias ausentes: ${missing.join(", ")}.`);
+  return rows.slice(1).map((values, index) => {
+    const data = Object.fromEntries(header.map((name, column) => [name, values[column] || ""]));
+    const item = { ...data, valor: parseNumber(data.valor || "") } as ImportRow;
+    const error = !item.tipo || !item.descricao || !Number.isFinite(item.valor) || item.valor <= 0 || !item.status
+      ? "Preencha tipo, descrição, valor positivo e status."
+      : undefined;
+    return { ...item, line: index + 2, error };
+  });
+}
+
+function readOfxTag(block: string, tag: string) {
+  const match = block.match(new RegExp(`<${tag}[^>]*>([^<\\r\\n]*)`, "i"));
+  return match?.[1]?.trim() || "";
+}
+
+function ofxDate(value: string) {
+  const match = value.match(/^(\d{4})(\d{2})(\d{2})/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : "";
+}
+
+function parseOfx(text: string): PreviewRow[] {
+  const blocks = text
+    .split(/<STMTTRN\b/i)
+    .slice(1)
+    .map((block) => block.split(/<STMTTRN\b|<\/BANKTRANLIST>/i)[0]);
+  if (!/<OFX[\s>]/i.test(text) || !blocks.length) {
+    throw new Error("O arquivo OFX não contém transações bancárias.");
+  }
+
+  return blocks.map((block, index) => {
+    const amount = parseNumber(readOfxTag(block, "TRNAMT"));
+    const date = ofxDate(readOfxTag(block, "DTPOSTED"));
+    const type = readOfxTag(block, "TRNTYPE").toUpperCase();
+    const description = readOfxTag(block, "NAME") || readOfxTag(block, "MEMO") || readOfxTag(block, "FITID");
+    const item: ImportRow = {
+      tipo: type === "CREDIT" || amount >= 0 ? "Receita" : "Despesa",
+      descricao: description,
+      valor: Math.abs(amount),
+      status: "Pago",
+      dataPagamento: date,
+      observacoes: readOfxTag(block, "FITID") ? `OFX: ${readOfxTag(block, "FITID")}` : undefined,
+    };
+    const error = !item.descricao || !Number.isFinite(item.valor) || item.valor <= 0 || !date
+      ? "Transação OFX sem descrição, valor ou data válida."
+      : undefined;
+    return { ...item, line: index + 1, error };
+  });
+}
+
+function parseImportFile(text: string, fileName: string) {
+  return fileName.toLowerCase().endsWith(".ofx") || /<OFX[\s>]/i.test(text)
+    ? parseOfx(text)
+    : parseCsv(text);
+}
+
+export default function ImportacaoCsvPage() {
+  const [preview, setPreview] = useState<PreviewRow[]>([]);
+  const [fileName, setFileName] = useState("");
+  const [message, setMessage] = useState<{ type: "success" | "error"; text: string }>();
+  const [loading, setLoading] = useState(false);
+
+  async function handleFile(file?: File) {
+    if (!file) return;
+    setMessage(undefined);
+    try {
+      setFileName(file.name);
+      setPreview(parseImportFile(await file.text(), file.name));
+    } catch (error) {
+      setPreview([]);
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Não foi possível ler o CSV." });
+    }
+  }
+
+  async function importRows() {
+    const validRows = preview
+      .filter((row) => !row.error)
+      .map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "line" && key !== "error")) as ImportRow);
+    if (!validRows.length) return;
+    setLoading(true);
+    setMessage(undefined);
+    try {
+      const response = await fetch("/api/transactions/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: validRows }) });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Não foi possível importar o arquivo.");
+      setMessage({ type: "success", text: `${result.count} lançamento(s) importado(s) com sucesso.` });
+      setPreview([]);
+      setFileName("");
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : "Não foi possível importar o arquivo." });
+    } finally { setLoading(false); }
+  }
+
+  const invalidCount = preview.filter((row) => row.error).length;
+  return (
+    <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
+      <header className="border-b border-[#e9eeeb] bg-white"><div className="mx-auto flex h-[68px] max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-7 lg:px-9">
+        <Link href="/" className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-md bg-[#205b4f] text-white"><BarChart3 className="size-5" /></span><span><span className="block text-sm font-bold text-[#203c35]">INSTALL</span><span className="block text-[11px] text-[#87938e]">Central Financeira</span></span></Link>
+        <Link href="/" className="flex items-center gap-2 text-xs font-medium text-[#55796a]"><ArrowLeft className="size-4" /> Dashboard</Link>
+      </div></header>
+      <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-7 lg:px-9 lg:py-10">
+        <div className="mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="mb-2 text-[11px] font-semibold text-[#398162]">FINANCEIRO</p><h1 className="text-[26px] font-semibold text-[#263b33]">Importação de extratos</h1><p className="mt-2 text-[13px] text-[#718078]">Importe extratos bancários em OFX ou lançamentos estruturados em CSV.</p></div><a href="data:text/csv;charset=utf-8,tipo,descricao,valor,status%0ADespesa,Exemplo,100.00,Pago" download="modelo-importacao.csv" className="inline-flex h-10 items-center gap-2 rounded-md border border-[#dfe8e2] bg-white px-4 text-sm font-medium text-[#55796a]"><Download className="size-4" /> Baixar modelo CSV</a></div>
+        <Card className="rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0"><CardContent className="p-5 sm:p-7">
+          <label htmlFor="statement-file" className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-[#cfe0d6] bg-[#fbfdfb] px-6 py-12 text-center hover:border-[#8fbea4]"><FileUp className="size-8 text-[#398162]" /><span className="mt-3 text-sm font-semibold text-[#40594c]">Selecione um arquivo OFX ou CSV</span><span className="mt-1 text-xs text-[#87958d]">OFX para extratos bancários · CSV com vírgula e UTF-8</span><input id="statement-file" type="file" accept=".ofx,.csv,application/x-ofx,text/csv" className="sr-only" onChange={(event) => void handleFile(event.target.files?.[0])} /></label>
+          {fileName && <p className="mt-3 text-xs text-[#55796a]">Arquivo selecionado: <strong>{fileName}</strong></p>}
+          {message && <div role={message.type === "error" ? "alert" : "status"} className={`mt-5 flex items-center gap-2 rounded-md px-4 py-3 text-sm ${message.type === "error" ? "bg-[#fbeeea] text-[#a85343]" : "bg-[#edf6f0] text-[#35785b]"}`}>{message.type === "error" ? <XCircle className="size-4" /> : <CheckCircle2 className="size-4" />}{message.text}</div>}
+        </CardContent></Card>
+        {preview.length > 0 && <Card className="mt-6 gap-0 rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1ee] px-5 py-5"><div><h2 className="text-[15px] font-semibold">Pré-visualização</h2><p className="mt-1 text-xs text-[#87958d]">{preview.length} linha(s) encontrada(s){invalidCount ? ` · ${invalidCount} inválida(s)` : ""}</p></div><Button onClick={() => void importRows()} disabled={loading || invalidCount > 0} className="bg-[#205b4f] hover:bg-[#174b3f]"><Upload className="size-4" /> {loading ? "Importando..." : "Importar lançamentos"}</Button></div><div className="overflow-x-auto"><table className="min-w-[900px] w-full text-left text-sm"><thead className="bg-[#fafbfa] text-xs text-[#87958d]"><tr><th className="px-5 py-3">Linha</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Descrição</th><th className="px-4 py-3">Valor</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Validação</th></tr></thead><tbody>{preview.map((row) => <tr key={row.line} className="border-t border-[#f0f3f1]"><td className="px-5 py-3 text-[#718078]">{row.line}</td><td className="px-4 py-3">{row.tipo || "—"}</td><td className="max-w-[300px] truncate px-4 py-3 font-medium">{row.descricao || "—"}</td><td className="px-4 py-3">{Number.isFinite(row.valor) ? row.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—"}</td><td className="px-4 py-3">{row.status || "—"}</td><td className={`px-4 py-3 text-xs ${row.error ? "text-[#b76552]" : "text-[#498362]"}`}>{row.error || "Pronta para importar"}</td></tr>)}</tbody></table></div></Card>}
+        <p className="mt-5 text-xs text-[#87958d]">Colunas obrigatórias: <strong>tipo</strong>, <strong>descricao</strong>, <strong>valor</strong> e <strong>status</strong>. Datas devem estar no formato AAAA-MM-DD.</p>
+      </main>
+    </div>
+  );
+}

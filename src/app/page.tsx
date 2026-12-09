@@ -165,6 +165,15 @@ function SidebarContent() {
               <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
               {label}
             </Link>
+          ) : label === "Importação CSV" ? (
+            <Link
+              key={label}
+              href="/importacao-csv"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
           ) : (
             <button
               key={label}
