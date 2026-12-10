@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BarChart3,
+  CheckCircle2,
+  LoaderCircle,
   Pencil,
   Plus,
   ReceiptText,
@@ -12,6 +15,16 @@ import {
   Trash2,
 } from "lucide-react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,8 +44,6 @@ type Transaction = {
   centroCusto?: string;
   valor: number;
   status?: string;
-  dataVencimento?: string;
-  dataPagamento?: string;
   createdAt: string;
 };
 
@@ -53,33 +64,65 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
 }
 
-function formatCalendarDate(value?: string) {
-  if (!value) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" }).format(date);
-}
-
 export default function LancamentosPage() {
+  const router = useRouter();
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Transaction | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteSuccess, setDeleteSuccess] = useState(false);
+  const deleteRequest = useRef<AbortController | null>(null);
 
-  async function deleteTransaction(transaction: Transaction) {
-    if (!window.confirm(`Excluir o lançamento "${transaction.descricao}"?`)) return;
-    setDeletingId(transaction._id);
+  useEffect(() => () => deleteRequest.current?.abort(), []);
+
+  async function deleteTransaction() {
+    if (!selected || deleteRequest.current) return;
+    const controller = new AbortController();
+    deleteRequest.current = controller;
+    setDeleting(true);
+    setDeleteError("");
     try {
-      const response = await fetch(`/api/transactions/${transaction._id}`, { method: "DELETE" });
+      const response = await fetch(
+        `/api/transactions/${encodeURIComponent(selected._id)}`,
+        {
+          method: "DELETE",
+          signal: controller.signal,
+        },
+      );
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.error || "Não foi possível excluir o lançamento.");
-      setState((current) => current.status === "success"
-        ? { status: "success", transactions: current.transactions.filter((item) => item._id !== transaction._id) }
-        : current);
+      if (controller.signal.aborted) return;
+      if (!response.ok || !result.success) {
+        throw new Error(
+          typeof result.error === "string"
+            ? result.error
+            : "Não foi possível excluir o lançamento.",
+        );
+      }
+      setState((current) =>
+        current.status === "success"
+          ? {
+              ...current,
+              transactions: current.transactions.filter(
+                (transaction) => transaction._id !== selected._id,
+              ),
+            }
+          : current,
+      );
+      setSelected(null);
+      setDeleteSuccess(true);
+      router.replace("/lancamentos");
+      router.refresh();
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Não foi possível excluir o lançamento.");
+      if (!controller.signal.aborted)
+        setDeleteError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível excluir o lançamento.",
+        );
     } finally {
-      setDeletingId(null);
+      if (!controller.signal.aborted) setDeleting(false);
+      if (deleteRequest.current === controller) deleteRequest.current = null;
     }
   }
 
@@ -169,6 +212,14 @@ export default function LancamentosPage() {
           </Link>
         </div>
 
+        {deleteSuccess && (
+          <p
+            role="status"
+            className="mb-5 flex items-center gap-2 text-sm text-[#25815e]"
+          >
+            <CheckCircle2 className="size-4" /> Lançamento excluído com sucesso.
+          </p>
+        )}
         <Card className="gap-0 rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1ee] px-5 py-5 sm:px-6">
             <div>
@@ -246,19 +297,13 @@ export default function LancamentosPage() {
                     <TableHead className="px-4 text-xs text-[#87958d]">
                       Status
                     </TableHead>
-                    <TableHead className="px-4 text-xs text-[#87958d]">
-                      Vencimento
-                    </TableHead>
-                    <TableHead className="px-4 text-xs text-[#87958d]">
-                      Pagamento
-                    </TableHead>
                     <TableHead className="px-6 text-xs text-[#87958d]">
                       Data de criação
-                     </TableHead>
-                     <TableHead className="px-6 text-right text-xs text-[#87958d]">
-                       Ações
-                     </TableHead>
-                   </TableRow>
+                    </TableHead>
+                    <TableHead className="px-6 text-right text-xs text-[#87958d]">
+                      Ações
+                    </TableHead>
+                  </TableRow>
                 </TableHeader>
                 <TableBody>
                   {state.transactions.map((transaction) => (
@@ -292,35 +337,33 @@ export default function LancamentosPage() {
                           "—"
                         )}
                       </TableCell>
-                      <TableCell className="px-4 py-4 text-[#718078]">
-                        {formatCalendarDate(transaction.dataVencimento)}
-                      </TableCell>
-                      <TableCell className="px-4 py-4 text-[#718078]">
-                        {formatCalendarDate(transaction.dataPagamento)}
-                      </TableCell>
                       <TableCell className="px-6 py-4 text-[#718078]">
                         {formatDate(transaction.createdAt)}
                       </TableCell>
                       <TableCell className="px-6 py-4">
-                        <div className="flex justify-end gap-1">
+                        <div className="flex justify-end gap-2">
                           <Link
-                            href={`/lancamentos/${transaction._id}/editar`}
-                            className="inline-flex size-8 items-center justify-center rounded-md text-[#55796a] hover:bg-[#edf6f0]"
-                            aria-label={`Editar ${transaction.descricao}`}
+                            href={`/lancamentos/${encodeURIComponent(transaction._id)}/editar`}
                             title="Editar lançamento"
+                            aria-label={`Editar ${transaction.descricao}`}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#dfe8e2] px-2.5 text-xs font-medium text-[#35785b] hover:bg-[#edf6f0]"
                           >
-                            <Pencil className="size-4" />
+                            <Pencil className="size-3.5" /> Editar
                           </Link>
-                          <button
-                            type="button"
-                            onClick={() => void deleteTransaction(transaction)}
-                            disabled={deletingId === transaction._id}
-                            className="inline-flex size-8 items-center justify-center rounded-md text-[#b76552] hover:bg-[#fbeeea] disabled:opacity-50"
-                            aria-label={`Excluir ${transaction.descricao}`}
+                          <Button
+                            variant="outline"
+                            size="sm"
                             title="Excluir lançamento"
+                            aria-label={`Excluir ${transaction.descricao}`}
+                            className="h-8 border-[#ecd9d3] text-xs text-[#a85343] hover:bg-[#fbeeea] hover:text-[#a85343]"
+                            onClick={() => {
+                              setSelected(transaction);
+                              setDeleteError("");
+                              setDeleteSuccess(false);
+                            }}
                           >
-                            {deletingId === transaction._id ? <RefreshCw className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                          </button>
+                            <Trash2 className="size-3.5" /> Excluir
+                          </Button>
                         </div>
                       </TableCell>
                     </TableRow>
@@ -331,6 +374,48 @@ export default function LancamentosPage() {
           </CardContent>
         </Card>
       </main>
+      <AlertDialog
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setSelected(null);
+        }}
+      >
+        <AlertDialogContent
+          className="max-w-[calc(100%-2rem)] rounded-lg sm:max-w-md"
+          aria-busy={deleting}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir lançamento?</AlertDialogTitle>
+            <AlertDialogDescription className="break-words [overflow-wrap:anywhere]">
+              O lançamento “{selected?.descricao}” será excluído
+              permanentemente. Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError && (
+            <p role="alert" className="text-sm text-[#a85343]">
+              {deleteError}
+            </p>
+          )}
+          <AlertDialogFooter className="rounded-b-lg">
+            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={() => void deleteTransaction()}
+              className="bg-[#a85343] text-white hover:bg-[#8f4436]"
+            >
+              {deleting ? (
+                <>
+                  <LoaderCircle className="animate-spin" /> Excluindo...
+                </>
+              ) : (
+                <>
+                  <Trash2 /> Excluir
+                </>
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
