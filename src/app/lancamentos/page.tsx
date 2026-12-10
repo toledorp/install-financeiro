@@ -5,9 +5,11 @@ import Link from "next/link";
 import {
   ArrowLeft,
   BarChart3,
+  Pencil,
   Plus,
   ReceiptText,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +64,24 @@ function formatCalendarDate(value?: string) {
 export default function LancamentosPage() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function deleteTransaction(transaction: Transaction) {
+    if (!window.confirm(`Excluir o lançamento "${transaction.descricao}"?`)) return;
+    setDeletingId(transaction._id);
+    try {
+      const response = await fetch(`/api/transactions/${transaction._id}`, { method: "DELETE" });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Não foi possível excluir o lançamento.");
+      setState((current) => current.status === "success"
+        ? { status: "success", transactions: current.transactions.filter((item) => item._id !== transaction._id) }
+        : current);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Não foi possível excluir o lançamento.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -234,8 +254,11 @@ export default function LancamentosPage() {
                     </TableHead>
                     <TableHead className="px-6 text-xs text-[#87958d]">
                       Data de criação
-                    </TableHead>
-                  </TableRow>
+                     </TableHead>
+                     <TableHead className="px-6 text-right text-xs text-[#87958d]">
+                       Ações
+                     </TableHead>
+                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {state.transactions.map((transaction) => (
@@ -277,6 +300,28 @@ export default function LancamentosPage() {
                       </TableCell>
                       <TableCell className="px-6 py-4 text-[#718078]">
                         {formatDate(transaction.createdAt)}
+                      </TableCell>
+                      <TableCell className="px-6 py-4">
+                        <div className="flex justify-end gap-1">
+                          <Link
+                            href={`/lancamentos/${transaction._id}/editar`}
+                            className="inline-flex size-8 items-center justify-center rounded-md text-[#55796a] hover:bg-[#edf6f0]"
+                            aria-label={`Editar ${transaction.descricao}`}
+                            title="Editar lançamento"
+                          >
+                            <Pencil className="size-4" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => void deleteTransaction(transaction)}
+                            disabled={deletingId === transaction._id}
+                            className="inline-flex size-8 items-center justify-center rounded-md text-[#b76552] hover:bg-[#fbeeea] disabled:opacity-50"
+                            aria-label={`Excluir ${transaction.descricao}`}
+                            title="Excluir lançamento"
+                          >
+                            {deletingId === transaction._id ? <RefreshCw className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                          </button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
