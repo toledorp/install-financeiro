@@ -3,6 +3,13 @@ import mongoose from "mongoose";
 import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
 import { isCanonicalTransfer } from "@/lib/transfer-integrity";
+import {
+  addCents,
+  fromCents,
+  parseMoneyInput,
+  subtractCents,
+  tryToCents,
+} from "@/lib/money";
 
 export const runtime = "nodejs";
 
@@ -31,10 +38,10 @@ export async function GET() {
           )
           .lean()
       : [];
-    const balances = new Map(
+    const balances = new Map<string, number | null>(
       accounts.map((account) => [
         String(account._id),
-        Number(account.saldoInicial || 0),
+        tryToCents(Number(account.saldoInicial || 0)),
       ]),
     );
     for (const transaction of transactions) {
@@ -45,25 +52,41 @@ export async function GET() {
       const destinationId = transaction.bankAccountDestinoId
         ? String(transaction.bankAccountDestinoId)
         : "";
-      const value = Number(transaction.valor || 0);
+      const value = tryToCents(Number(transaction.valor || 0));
+      if (value === null) continue;
       if (transaction.tipo === "Receita" && sourceId) {
-        balances.set(sourceId, (balances.get(sourceId) || 0) + value);
+        const current = balances.get(sourceId);
+        if (current !== null && current !== undefined)
+          balances.set(sourceId, addCents(current, value));
       } else if (transaction.tipo === "Despesa" && sourceId) {
-        balances.set(sourceId, (balances.get(sourceId) || 0) - value);
+        const current = balances.get(sourceId);
+        if (current === null || current === undefined) continue;
+        balances.set(sourceId, subtractCents(current, value));
       } else if (transaction.tipo === "Transferencia") {
-        if (sourceId)
-          balances.set(sourceId, (balances.get(sourceId) || 0) - value);
-        if (destinationId) {
+        if (
+          sourceId &&
+          balances.get(sourceId) !== null &&
+          balances.get(sourceId) !== undefined
+        )
+          balances.set(sourceId, subtractCents(balances.get(sourceId)!, value));
+        if (
+          destinationId &&
+          balances.get(destinationId) !== null &&
+          balances.get(destinationId) !== undefined
+        ) {
           balances.set(
             destinationId,
-            (balances.get(destinationId) || 0) + value,
+            addCents(balances.get(destinationId)!, value),
           );
         }
       }
     }
     const data = accounts.map((account) => ({
       ...account,
-      saldoAtual: balances.get(String(account._id)) || 0,
+      saldoAtual:
+        balances.get(String(account._id)) === null
+          ? null
+          : fromCents(balances.get(String(account._id)) || 0),
     }));
     return Response.json({
       success: true,
@@ -99,7 +122,12 @@ export async function POST(request: Request) {
   const banco = typeof input.banco === "string" ? input.banco.trim() : "";
   const nome = typeof input.nome === "string" ? input.nome.trim() : "";
   const numero = typeof input.numero === "string" ? input.numero.trim() : "";
-  const saldoInicial = Number(input.saldoInicial ?? 0);
+  let saldoInicial = 0;
+  try {
+    saldoInicial = parseMoneyInput(input.saldoInicial ?? 0);
+  } catch {
+    saldoInicial = Number.NaN;
+  }
   if (!banco || !nome || !numero || !Number.isFinite(saldoInicial)) {
     return Response.json(
       {

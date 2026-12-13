@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { MoneyValidationError, toCents } from "./money.ts";
 
 export const transactionTypes = [
   "Receita",
@@ -122,6 +123,13 @@ export function validateTransactionData(input: unknown): ValidatedTransaction {
     data.transferenciaComId,
     "Transferência relacionada",
   );
+
+  try {
+    toCents(valor);
+  } catch (error) {
+    if (error instanceof MoneyValidationError) invalid(error.message);
+    throw error;
+  }
 
   if (tipo === "Transferencia") {
     if (!bankAccountId)

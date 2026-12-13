@@ -29,6 +29,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
+import { fromCents, sumCents, subtractCents, toCents } from "@/lib/money";
+import { dateToCivilDate, isCivilDateInRange } from "@/lib/financial-date";
 import {
   Sheet,
   SheetContent,
@@ -54,6 +56,7 @@ interface DashboardData {
   saldo: number;
   aberto: number;
   totalLancamentos: number;
+  inconsistentes: number;
 }
 
 type DashboardState =
@@ -66,6 +69,23 @@ const currency = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 const numberFormatter = new Intl.NumberFormat("pt-BR");
+
+function subtractDashboardCents(
+  items: Array<{ tipo?: string; valor: number }>,
+) {
+  return subtractCents(
+    sumCents(
+      items
+        .filter((item) => item.tipo === "Receita")
+        .map((item) => toCents(item.valor)),
+    ),
+    sumCents(
+      items
+        .filter((item) => item.tipo === "Despesa")
+        .map((item) => toCents(item.valor)),
+    ),
+  );
+}
 
 const metrics: {
   label: string;
@@ -378,11 +398,9 @@ export default function Home() {
         const referenceDate =
           item.dataPagamento || item.dataVencimento || item.createdAt;
         if (!referenceDate) return !startDate && !endDate;
-        const normalizedDate = new Date(referenceDate)
-          .toISOString()
-          .slice(0, 10);
-        if (startDate && normalizedDate < startDate) return false;
-        if (endDate && normalizedDate > endDate) return false;
+        const normalizedDate = dateToCivilDate(referenceDate);
+        if (!isCivilDateInRange(normalizedDate, startDate, endDate))
+          return false;
         return true;
       }),
     [endDate, selectedBankId, startDate, transactions],
@@ -396,29 +414,35 @@ export default function Home() {
     return {
       status: "success",
       data: {
-        receitas: visibleTransactions
-          .filter((item) => item.tipo === "Receita")
-          .reduce((sum, item) => sum + item.valor, 0),
-        despesas: visibleTransactions
-          .filter((item) => item.tipo === "Despesa")
-          .reduce((sum, item) => sum + item.valor, 0),
-        saldo:
-          visibleTransactions
-            .filter((item) => item.tipo === "Receita")
-            .reduce((sum, item) => sum + item.valor, 0) -
-          visibleTransactions
-            .filter((item) => item.tipo === "Despesa")
-            .reduce((sum, item) => sum + item.valor, 0),
-        aberto: visibleTransactions
-          .filter((item) => item.status === "Aberto")
-          .reduce((sum, item) => sum + item.valor, 0),
+        receitas: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Receita")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        despesas: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Despesa")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        saldo: fromCents(subtractDashboardCents(visibleTransactions)),
+        aberto: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.status === "Aberto")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
         totalLancamentos: visibleTransactions.length,
+        inconsistentes: 0,
       },
     };
   }, [endDate, selectedBankId, startDate, state, visibleTransactions]);
-  const consolidatedBalance = accounts.reduce(
-    (sum, account) => sum + account.saldoAtual,
-    0,
+  const consolidatedBalance = fromCents(
+    sumCents(accounts.map((account) => toCents(account.saldoAtual))),
   );
 
   return (

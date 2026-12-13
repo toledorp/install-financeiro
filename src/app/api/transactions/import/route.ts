@@ -12,6 +12,8 @@ import {
   TransferLinkConflictError,
   type TransferCandidate,
 } from "@/lib/transfer-integrity";
+import { civilDateToUtcDate, isValidCivilDate } from "@/lib/financial-date";
+import { parseMoneyInput } from "@/lib/money";
 
 export const runtime = "nodejs";
 
@@ -141,12 +143,7 @@ async function detectTransfer(
 }
 
 function validDate(value?: string) {
-  if (!value) return true;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return (
-    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
-  );
+  return !value || isValidCivilDate(value);
 }
 
 function validateRow(row: ImportRow) {
@@ -201,8 +198,13 @@ export async function POST(request: Request) {
       ...value,
       descricao:
         typeof value.descricao === "string" ? value.descricao.trim() : "",
-      valor:
-        typeof value.valor === "number" ? value.valor : Number(value.valor),
+      valor: (() => {
+        try {
+          return parseMoneyInput(value.valor);
+        } catch {
+          return Number.NaN;
+        }
+      })(),
     } as ImportRow;
   });
 
@@ -239,12 +241,8 @@ export async function POST(request: Request) {
             ? "OFX"
             : "CSV",
           bankAccountId: bankAccountId || undefined,
-          dataVencimento: row.dataVencimento
-            ? new Date(`${row.dataVencimento}T00:00:00.000Z`)
-            : undefined,
-          dataPagamento: row.dataPagamento
-            ? new Date(`${row.dataPagamento}T00:00:00.000Z`)
-            : undefined,
+          dataVencimento: civilDateToUtcDate(row.dataVencimento),
+          dataPagamento: civilDateToUtcDate(row.dataPagamento),
         });
         await transaction.validate();
         return transaction.save();

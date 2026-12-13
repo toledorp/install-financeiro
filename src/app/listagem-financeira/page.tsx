@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 import { Input } from "@/components/ui/input";
+import { fromCents, sumCents, subtractCents, toCents } from "@/lib/money";
 import {
   Table,
   TableBody,
@@ -48,7 +49,7 @@ const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-const dateFormatter = new Intl.DateTimeFormat("pt-BR");
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" });
 
 function formatDate(value?: string) {
   if (!value) return "—";
@@ -148,9 +149,13 @@ export default function ListagemFinanceiraPage() {
       filteredTransactions.reduce(
         (summary, transaction) => {
           if (transaction.tipo === "Receita")
-            summary.receitas += transaction.valor;
+            summary.receitas = fromCents(
+              sumCents([toCents(summary.receitas), toCents(transaction.valor)]),
+            );
           if (transaction.tipo === "Despesa")
-            summary.despesas += transaction.valor;
+            summary.despesas = fromCents(
+              sumCents([toCents(summary.despesas), toCents(transaction.valor)]),
+            );
           return summary;
         },
         { receitas: 0, despesas: 0 },
@@ -162,7 +167,11 @@ export default function ListagemFinanceiraPage() {
     currency.format(totals.receitas),
     currency.format(totals.despesas),
     filteredTransactions.length.toString(),
-    currency.format(totals.receitas - totals.despesas),
+    currency.format(
+      fromCents(
+        subtractCents(toCents(totals.receitas), toCents(totals.despesas)),
+      ),
+    ),
   ];
 
   return (

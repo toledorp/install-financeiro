@@ -7,6 +7,7 @@ import {
   validateTransactionAccounts,
   validateTransactionData,
 } from "@/lib/financial-validation";
+import { civilDateToUtcDate } from "@/lib/financial-date";
 
 export const runtime = "nodejs";
 
@@ -55,15 +56,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const {
-    fornecedor,
-    centroCusto,
-    planoContas,
-    formaPagamento,
-    dataVencimento,
-    dataPagamento,
-    observacoes,
-  } = body as Record<string, unknown>;
+  const { fornecedor, centroCusto, planoContas, formaPagamento, observacoes } =
+    body as Record<string, unknown>;
 
   try {
     const validated = validateTransactionData(body);
@@ -89,8 +83,8 @@ export async function POST(request: Request) {
       formaPagamento,
       valor: validated.valor,
       status: validated.status,
-      dataVencimento: dataVencimento || undefined,
-      dataPagamento: dataPagamento || undefined,
+      dataVencimento: civilDateToUtcDate(validated.dataVencimento),
+      dataPagamento: civilDateToUtcDate(validated.dataPagamento),
       observacoes,
       bankAccountId: validated.bankAccountId || undefined,
       bankAccountDestinoId: validated.bankAccountDestinoId || undefined,

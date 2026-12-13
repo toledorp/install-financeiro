@@ -50,6 +50,7 @@ test("calcula saldo do banco com receitas, despesas e transferência de saída",
     entradas: 300,
     saidas: 320,
     saldoFinal: 980,
+    invalidValues: 0,
   });
 });
 
@@ -70,4 +71,17 @@ test("filtra movimentações pelo período informado", () => {
   );
   assert.equal(movements.length, 1);
   assert.equal(movements[0].descricao, "Despesa");
+});
+
+test("não deixa um valor histórico inválido interromper o relatório", () => {
+  const movements = getBankMovements(
+    [...transactions, { ...transactions[0], _id: "invalid", valor: 1.005 }],
+    "a",
+    "",
+    "",
+  );
+  assert.equal(
+    movements.some((item) => item._id === "invalid"),
+    false,
+  );
 });

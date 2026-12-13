@@ -1,4 +1,12 @@
 import { isCanonicalTransfer } from "./transfer-integrity.ts";
+import { dateToCivilDate, isCivilDateInRange } from "./financial-date.ts";
+import {
+  addCents,
+  fromCents,
+  subtractCents,
+  toCents,
+  tryToCents,
+} from "./money.ts";
 
 export type BankReportAccount = {
   _id: string;
@@ -6,7 +14,6 @@ export type BankReportAccount = {
   nome: string;
   saldoInicial: number;
 };
-
 export type BankReportTransaction = {
   _id: string;
   descricao: string;
@@ -20,7 +27,6 @@ export type BankReportTransaction = {
   bankAccountDestinoId?: string | null;
   transferenciaComId?: string | null;
 };
-
 export type BankReportMovement = BankReportTransaction & {
   date: string;
   direction: string;
@@ -40,12 +46,15 @@ export function getBankMovements(
   return transactions.flatMap((item) => {
     if (!isCanonicalTransfer(item, transactions)) return [];
     const date = referenceDate(item);
-    const normalizedDate = date
-      ? new Date(date).toISOString().slice(0, 10)
-      : "";
+    let normalizedDate = "";
+    try {
+      normalizedDate = date ? dateToCivilDate(date) : "";
+    } catch {
+      return [];
+    }
     if (
-      (startDate && normalizedDate < startDate) ||
-      (endDate && normalizedDate > endDate)
+      normalizedDate &&
+      !isCivilDateInRange(normalizedDate, startDate, endDate)
     )
       return [];
     if (
@@ -54,18 +63,20 @@ export function getBankMovements(
       item.bankAccountDestinoId !== accountId
     )
       return [];
+    const valueCents = tryToCents(item.valor);
+    if (valueCents === null) return [];
     let direction =
       item.tipo === "Receita"
         ? "Entrada"
         : item.tipo === "Despesa"
           ? "Saída"
           : item.tipo || "Movimentação";
-    let signedValue = item.tipo === "Despesa" ? -item.valor : item.valor;
+    let signedCents = item.tipo === "Despesa" ? -valueCents : valueCents;
     if (item.tipo === "Transferencia") {
       direction = item.bankAccountDestinoId === accountId ? "Entrada" : "Saída";
-      signedValue = direction === "Saída" ? -item.valor : item.valor;
+      signedCents = direction === "Saída" ? -valueCents : valueCents;
     }
-    return [{ ...item, date, direction, signedValue }];
+    return [{ ...item, date, direction, signedValue: fromCents(signedCents) }];
   });
 }
 
@@ -76,18 +87,29 @@ export function calculateBankSummary(
 ) {
   const entradas = movements
     .filter((item) => item.signedValue > 0)
-    .reduce((sum, item) => sum + item.signedValue, 0);
+    .reduce((sum, item) => addCents(sum, toCents(item.signedValue)), 0);
   const saidas = movements
     .filter((item) => item.signedValue < 0)
-    .reduce((sum, item) => sum + Math.abs(item.signedValue), 0);
+    .reduce(
+      (sum, item) => addCents(sum, toCents(Math.abs(item.signedValue))),
+      0,
+    );
   const account = accounts.find((item) => item._id === accountId);
-  const saldoInicial = account
-    ? account.saldoInicial
-    : accounts.reduce((sum, item) => sum + item.saldoInicial, 0);
+  const initialValues = (account ? [account] : accounts).map((item) =>
+    tryToCents(item.saldoInicial),
+  );
+  const saldoInicialCents = initialValues.reduce<number>((sum, value) => {
+    if (value === null) return sum;
+    return addCents(sum, value!);
+  }, 0);
+  const invalidValues = initialValues.filter((value) => value === null).length;
   return {
-    saldoInicial,
-    entradas,
-    saidas,
-    saldoFinal: saldoInicial + entradas - saidas,
+    saldoInicial: fromCents(saldoInicialCents),
+    entradas: fromCents(entradas),
+    saidas: fromCents(saidas),
+    saldoFinal: fromCents(
+      subtractCents(addCents(saldoInicialCents, entradas), saidas),
+    ),
+    invalidValues,
   };
 }

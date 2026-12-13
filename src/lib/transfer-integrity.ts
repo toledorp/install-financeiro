@@ -1,3 +1,6 @@
+import { civilDateDistanceInDays, dateToCivilDate } from "./financial-date.ts";
+import { compareMoney } from "./money.ts";
+
 export type TransferMovement = {
   _id: unknown;
   tipo?: string | null;
@@ -38,8 +41,11 @@ function idOf(value: unknown) {
 function dateOf(movement: TransferMovement) {
   const value = movement.dataPagamento || movement.dataVencimento;
   if (!value) return null;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  try {
+    return dateToCivilDate(value);
+  } catch {
+    return null;
+  }
 }
 
 export function areTransferDatesCompatible(
@@ -50,9 +56,7 @@ export function areTransferDatesCompatible(
   const firstDate = dateOf(first);
   const secondDate = dateOf(second);
   if (!firstDate || !secondDate) return false;
-  return (
-    Math.abs(firstDate.getTime() - secondDate.getTime()) <= maxDays * 86_400_000
-  );
+  return civilDateDistanceInDays(firstDate, secondDate) <= maxDays;
 }
 
 export function isReciprocalTransferPair(
@@ -88,7 +92,9 @@ export function isReciprocalTransferPair(
     firstSource !== firstDestination &&
     secondSource !== secondDestination &&
     (firstIsSource || secondIsSource) &&
-    first.valor === second.valor &&
+    typeof first.valor === "number" &&
+    typeof second.valor === "number" &&
+    compareMoney(first.valor, second.valor) === 0 &&
     areTransferDatesCompatible(first, second)
   );
 }
@@ -182,7 +188,9 @@ export function selectTransferCandidate(
       (!source.bankAccountId ||
         !candidate.bankAccountId ||
         idOf(source.bankAccountId) !== idOf(candidate.bankAccountId)) &&
-      candidate.valor === source.valor &&
+      typeof candidate.valor === "number" &&
+      typeof source.valor === "number" &&
+      compareMoney(candidate.valor, source.valor) === 0 &&
       areTransferDatesCompatible(source, candidate) &&
       hasTransferEvidence(source, candidate),
   );

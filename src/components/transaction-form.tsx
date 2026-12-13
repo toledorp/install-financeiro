@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { parseMoneyInput } from "@/lib/money";
 import { apiFetch } from "@/lib/api";
 
 type Transaction = {
@@ -106,8 +107,14 @@ function Editor({
     const form = event.currentTarget;
     const data = new FormData(form);
     const descricao = String(data.get("descricao") ?? "").trim();
-    const valor = (form.elements.namedItem("valor") as HTMLInputElement)
-      .valueAsNumber;
+    let valor = Number.NaN;
+    try {
+      valor = parseMoneyInput(
+        (form.elements.namedItem("valor") as HTMLInputElement).value,
+      );
+    } catch {
+      valor = Number.NaN;
+    }
     if (!descricao || !Number.isFinite(valor)) {
       setErrorMessage("Informe uma descrição e um valor válidos.");
       setState("error");

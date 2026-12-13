@@ -12,6 +12,8 @@ import {
   type BankReportAccount,
   type BankReportTransaction,
 } from "@/lib/bank-report";
+import { formatCivilDate } from "@/lib/financial-date";
+import { formatMoney } from "@/lib/money";
 
 type Account = BankReportAccount;
 type Transaction = BankReportTransaction;
@@ -139,11 +141,11 @@ export default function BankReportPage() {
     const rows = [
       ["Data", "Descrição", "Tipo", "Direção", "Valor"],
       ...movements.map((item) => [
-        new Date(item.date).toLocaleDateString("pt-BR"),
+        formatCivilDate(item.date),
         item.descricao,
         item.tipo || "",
         item.direction,
-        item.signedValue.toFixed(2).replace(".", ","),
+        formatMoney(Math.abs(item.signedValue)),
       ]),
     ];
     const csv = rows
@@ -308,9 +310,7 @@ export default function BankReportPage() {
                   {movements.map((item) => (
                     <tr key={item._id} className="border-t border-[#edf1ee]">
                       <td className="p-4">
-                        {item.date
-                          ? new Date(item.date).toLocaleDateString("pt-BR")
-                          : "—"}
+                        {item.date ? formatCivilDate(item.date) : "—"}
                       </td>
                       <td>{item.descricao}</td>
                       <td>{item.tipo || "—"}</td>
@@ -324,7 +324,7 @@ export default function BankReportPage() {
                         {item.direction}
                       </td>
                       <td className="p-4 text-right font-medium">
-                        {currency.format(Math.abs(item.signedValue))}
+                        {formatMoney(Math.abs(item.signedValue))}
                       </td>
                     </tr>
                   ))}

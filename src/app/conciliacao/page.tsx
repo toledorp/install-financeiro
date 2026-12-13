@@ -16,6 +16,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
+import {
+  civilDateDistanceInDays,
+  isCivilDateInRange,
+} from "@/lib/financial-date";
+import { compareMoney, fromCents, sumCents, toCents } from "@/lib/money";
 
 type Transaction = {
   _id: string;
@@ -111,10 +116,13 @@ function isImported(transaction: Transaction) {
 
 function dateDifferenceInDays(first?: string, second?: string) {
   if (!first || !second) return null;
-  const difference = Math.abs(
-    new Date(first).getTime() - new Date(second).getTime(),
+  return civilDateDistanceInDays(first, second);
+}
+
+function totalValue(items: Transaction[]) {
+  return fromCents(
+    sumCents(items.map((transaction) => toCents(transaction.valor))),
   );
-  return Math.round(difference / 86_400_000);
 }
 
 function descriptionWords(value: string) {
@@ -131,7 +139,7 @@ function descriptionWords(value: string) {
 function buildSuggestion(imported: Transaction, internal: Transaction) {
   let score = 0;
   const reasons: string[] = [];
-  if (imported.valor === internal.valor) {
+  if (compareMoney(imported.valor, internal.valor) === 0) {
     score += 60;
     reasons.push("mesmo valor");
   }
@@ -241,8 +249,8 @@ export default function ConciliacaoPage() {
           (originFilter === "Todos" || transactionOrigin === originFilter) &&
           (accountFilter === "Todos" ||
             transaction.bankAccountId === accountFilter) &&
-          (!startDate || (transactionDate && transactionDate >= startDate)) &&
-          (!endDate || (transactionDate && transactionDate <= endDate))
+          (!transactionDate ||
+            isCivilDateInRange(transactionDate, startDate, endDate))
         );
       }),
     [
@@ -254,21 +262,23 @@ export default function ConciliacaoPage() {
       transactions,
     ],
   );
-  const importedValue = filteredTransactions
-    .filter(isImported)
-    .reduce((total, transaction) => total + transaction.valor, 0);
-  const reconciledValue = filteredTransactions
-    .filter((transaction) => transaction.conciliacaoStatus === "Conciliado")
-    .reduce((total, transaction) => total + transaction.valor, 0);
-  const pendingValue = filteredTransactions
-    .filter(
+  const importedValue = totalValue(filteredTransactions.filter(isImported));
+  const reconciledValue = totalValue(
+    filteredTransactions.filter(
+      (transaction) => transaction.conciliacaoStatus === "Conciliado",
+    ),
+  );
+  const pendingValue = totalValue(
+    filteredTransactions.filter(
       (transaction) =>
         (transaction.conciliacaoStatus || "Pendente") === "Pendente",
-    )
-    .reduce((total, transaction) => total + transaction.valor, 0);
-  const divergentValue = filteredTransactions
-    .filter((transaction) => transaction.conciliacaoStatus === "Divergente")
-    .reduce((total, transaction) => total + transaction.valor, 0);
+    ),
+  );
+  const divergentValue = totalValue(
+    filteredTransactions.filter(
+      (transaction) => transaction.conciliacaoStatus === "Divergente",
+    ),
+  );
   const suggestions = useMemo(() => {
     const imported = transactions.filter(isImported);
     const internal = transactions.filter(
@@ -861,9 +871,11 @@ export default function ConciliacaoPage() {
                             </td>
                             <td className="px-4 py-4 text-[#718078]">
                               {transaction.dataPagamento
-                                ? new Date(
-                                    transaction.dataPagamento,
-                                  ).toLocaleDateString("pt-BR")
+                                ? transaction.dataPagamento
+                                    .slice(0, 10)
+                                    .split("-")
+                                    .reverse()
+                                    .join("/")
                                 : "—"}
                             </td>
                             <td className="px-4 py-4 text-right font-medium">

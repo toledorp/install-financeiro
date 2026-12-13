@@ -7,6 +7,7 @@ import {
   validateTransactionAccounts,
   validateTransactionData,
 } from "@/lib/financial-validation";
+import { civilDateToUtcDate } from "@/lib/financial-date";
 import {
   isReciprocalTransferPair,
   isTransferPairDeletionSafe,
@@ -190,6 +191,14 @@ export async function PUT(request: Request, { params }: RouteContext) {
       normalizedUpdates.conciliadoComId = validated.conciliadoComId;
     if (Object.hasOwn(normalizedUpdates, "transferenciaComId"))
       normalizedUpdates.transferenciaComId = validated.transferenciaComId;
+    if (Object.hasOwn(normalizedUpdates, "dataVencimento"))
+      normalizedUpdates.dataVencimento = civilDateToUtcDate(
+        validated.dataVencimento,
+      );
+    if (Object.hasOwn(normalizedUpdates, "dataPagamento"))
+      normalizedUpdates.dataPagamento = civilDateToUtcDate(
+        validated.dataPagamento,
+      );
 
     if (current.transferenciaComId) {
       if (

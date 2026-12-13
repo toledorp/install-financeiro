@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
+import { parseMoneyInput } from "@/lib/money";
 
 export const runtime = "nodejs";
 
@@ -92,7 +93,14 @@ export async function PUT(request: Request, { params }: RouteContext) {
   }
   if (
     updates.saldoInicial !== undefined &&
-    !Number.isFinite(Number(updates.saldoInicial))
+    (() => {
+      try {
+        updates.saldoInicial = parseMoneyInput(updates.saldoInicial);
+        return false;
+      } catch {
+        return true;
+      }
+    })()
   ) {
     return NextResponse.json(
       { error: "Saldo inicial inválido." },

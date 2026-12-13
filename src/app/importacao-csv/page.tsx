@@ -15,6 +15,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
+import { isValidCivilDate } from "@/lib/financial-date";
+import { parseMoneyInput } from "@/lib/money";
 
 type ImportRow = {
   tipo: string;
@@ -58,10 +60,11 @@ function splitCsv(text: string) {
 }
 
 function parseNumber(value: string) {
-  const normalized = value.includes(",")
-    ? value.replace(/\./g, "").replace(",", ".")
-    : value;
-  return Number(normalized);
+  try {
+    return parseMoneyInput(value);
+  } catch {
+    return Number.NaN;
+  }
 }
 
 function parseCsv(text: string): PreviewRow[] {
@@ -82,7 +85,9 @@ function parseCsv(text: string): PreviewRow[] {
       !item.descricao ||
       !Number.isFinite(item.valor) ||
       item.valor <= 0 ||
-      !item.status
+      !item.status ||
+      (item.dataVencimento && !isValidCivilDate(item.dataVencimento)) ||
+      (item.dataPagamento && !isValidCivilDate(item.dataPagamento))
         ? "Preencha tipo, descrição, valor positivo e status."
         : undefined;
     return { ...item, line: index + 2, error };
