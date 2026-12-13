@@ -20,6 +20,13 @@ const editableFields = [
   "dataVencimento",
   "dataPagamento",
   "observacoes",
+  "origem",
+  "conciliacaoStatus",
+  "conciliadoEm",
+  "conciliadoComId",
+  "bankAccountId",
+  "bankAccountDestinoId",
+  "transferenciaComId",
 ] as const;
 
 function invalidId() {

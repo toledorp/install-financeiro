@@ -26,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
+import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -83,7 +84,7 @@ export default function LancamentosPage() {
     setDeleting(true);
     setDeleteError("");
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/transactions/${encodeURIComponent(selected._id)}`,
         {
           method: "DELETE",
@@ -131,7 +132,7 @@ export default function LancamentosPage() {
 
     async function loadTransactions() {
       try {
-        const response = await fetch("/api/transactions", {
+        const response = await apiFetch("/api/transactions", {
           cache: "no-store",
           signal: controller.signal,
         });

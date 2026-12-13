@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { apiFetch } from "@/lib/api";
 
 type Transaction = {
   tipo?: string | null;
@@ -34,7 +35,11 @@ type Transaction = {
   planoContas?: string | null;
   formaPagamento?: string | null;
   observacoes?: string | null;
+  bankAccountId?: string | null;
+  bankAccountDestinoId?: string | null;
 };
+
+type BankAccount = { _id: string; banco: string; nome: string; numero: string };
 
 const inputClass =
   "h-10 rounded-md border-[#dfe8e2] bg-white text-[#354a3e] focus-visible:ring-[#95c3ab]/40";
@@ -57,6 +62,13 @@ function Editor({
   const router = useRouter();
   const [tipo, setTipo] = useState<string | null>(initial?.tipo ?? null);
   const [status, setStatus] = useState<string | null>(initial?.status ?? null);
+  const [bankAccountId, setBankAccountId] = useState(
+    String(initial?.bankAccountId ?? ""),
+  );
+  const [bankAccountDestinoId, setBankAccountDestinoId] = useState(
+    String(initial?.bankAccountDestinoId ?? ""),
+  );
+  const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [state, setState] = useState<"idle" | "loading" | "error" | "success">(
     "idle",
   );
@@ -72,6 +84,21 @@ function Editor({
     },
     [],
   );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch("/api/bank-accounts", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((response) => response.json())
+      .then((result) => {
+        if (result.success && Array.isArray(result.data))
+          setAccounts(result.data);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,7 +121,7 @@ function Editor({
     const controller = new AbortController();
     request.current = controller;
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         transactionId
           ? `/api/transactions/${encodeURIComponent(transactionId)}`
           : "/api/transactions",
@@ -112,6 +139,8 @@ function Editor({
             planoContas: optionalValue("planoContas"),
             formaPagamento: optionalValue("formaPagamento"),
             observacoes: optionalValue("observacoes"),
+            bankAccountId: bankAccountId || null,
+            bankAccountDestinoId: bankAccountDestinoId || null,
           }),
         },
       );
@@ -200,6 +229,82 @@ function Editor({
             </Select>
           </div>
         ))}
+        <div className="space-y-2 sm:col-span-2">
+          <label
+            htmlFor="bankAccountId"
+            className="text-[13px] font-medium text-[#52675b]"
+          >
+            Conta bancária
+          </label>
+          <Select
+            value={bankAccountId || "__empty"}
+            onValueChange={(value) =>
+              setBankAccountId(value === "__empty" ? "" : (value ?? ""))
+            }
+          >
+            <SelectTrigger
+              id="bankAccountId"
+              className={`${inputClass} w-full`}
+            >
+              <SelectValue placeholder="Selecione a conta bancária" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__empty">Não informado</SelectItem>
+              {accounts.map((account) => (
+                <SelectItem key={account._id} value={account._id}>
+                  {account.banco} · {account.nome} · {account.numero}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {accounts.length === 0 && (
+            <p className="text-xs text-[#87958d]">
+              Cadastre uma conta em Contas bancárias para vinculá-la ao
+              lançamento.
+            </p>
+          )}
+        </div>
+        {tipo === "Transferencia" && (
+          <div className="space-y-2 sm:col-span-2">
+            <label
+              htmlFor="bankAccountDestinoId"
+              className="text-[13px] font-medium text-[#52675b]"
+            >
+              Conta de destino
+            </label>
+            <Select
+              value={bankAccountDestinoId || "__empty"}
+              onValueChange={(value) =>
+                setBankAccountDestinoId(
+                  value === "__empty" ? "" : (value ?? ""),
+                )
+              }
+            >
+              <SelectTrigger
+                id="bankAccountDestinoId"
+                className={`${inputClass} w-full`}
+              >
+                <SelectValue placeholder="Selecione a conta de destino" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__empty">
+                  Selecione a conta de destino
+                </SelectItem>
+                {accounts
+                  .filter((account) => account._id !== bankAccountId)
+                  .map((account) => (
+                    <SelectItem key={account._id} value={account._id}>
+                      {account.banco} · {account.nome} · {account.numero}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-[#87958d]">
+              A transferência será registrada entre duas contas próprias e não
+              entrará como receita ou despesa.
+            </p>
+          </div>
+        )}
         {textFields.map(([name, label, placeholder]) => (
           <div
             key={name}
@@ -304,7 +409,7 @@ export default function TransactionForm({
     const controller = new AbortController();
     async function loadTransaction() {
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           `/api/transactions/${encodeURIComponent(transactionId!)}`,
           { cache: "no-store", signal: controller.signal },
         );

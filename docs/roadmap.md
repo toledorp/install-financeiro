@@ -14,13 +14,14 @@
 
 ### Próximos Passos
 
-- [ ] Dashboard Dinâmico
-- [ ] Edição de lançamento
-- [ ] Exclusão de lançamento
+- [x] Dashboard Dinâmico
+- [x] Edição de lançamento
+- [x] Exclusão de lançamento
 - [ ] Centros de custo
 - [ ] Plano de contas
-- [ ] Importação CSV
-- [ ] Conciliação bancária
+- [x] Cadastro de contas bancárias
+- [x] Importação CSV e OFX
+- [ ] Conciliação bancária persistente
 
 ## Versões
 
@@ -43,9 +44,9 @@ Estrutura base do sistema.
 
 ### v0.2.0 (Planejado)
 
-- [ ] Dashboard Dinâmico
-- [ ] Cards alimentados por dados reais
-- [ ] API Dashboard
+- [x] Dashboard Dinâmico
+- [x] Cards alimentados por dados reais
+- [x] API Dashboard
 
 ### v0.3.0 (Planejado)
 
@@ -55,15 +56,18 @@ Estrutura base do sistema.
 
 ### v0.4.0 (Planejado)
 
-- [ ] Importação CSV Bancária
-- [ ] Mapeamento de colunas
-- [ ] Pré-visualização de importação
+- [x] Importação CSV/OFX
+- [x] Pré-visualização de importação
+- [ ] Mapeamento avançado de colunas
 
 ### v0.5.0 (Planejado)
 
-- [ ] Conciliação Bancária
+- [ ] Conciliação Bancária persistente
 - [ ] Identificação automática de lançamentos
 - [ ] Tratamento de divergências
+- [x] Associação de lançamentos a contas bancárias
+- [x] Transferências entre contas próprias
+- [x] Detecção automática de transferências na importação
 
 ## Backlog Técnico
 
