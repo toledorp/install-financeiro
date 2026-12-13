@@ -1,8 +1,18 @@
 import mongoose from "mongoose";
 
+import BankAccount from "@/models/BankAccount";
 import Transaction, { type TransactionData } from "@/models/Transaction";
+import {
+  FinancialValidationError,
+  validateTransactionAccounts,
+  validateTransactionData,
+} from "@/lib/financial-validation";
 
 export const runtime = "nodejs";
+
+const FinancialBankAccount = BankAccount as unknown as mongoose.Model<
+  Record<string, unknown>
+>;
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -99,15 +109,51 @@ export async function PUT(request: Request, { params }: RouteContext) {
   try {
     const { connectDB } = await import("@/lib/mongodb");
     await connectDB();
+    const current = await TransactionModel.findById(id).lean();
+    if (!current) return notFound();
+
+    const merged = { ...current, ...updates };
+    const validated = validateTransactionData(merged);
+    await validateTransactionAccounts(
+      validated,
+      async (accountId) =>
+        (await FinancialBankAccount.findById(accountId)
+          .select("_id ativo")
+          .lean()) as { _id: unknown; ativo?: boolean } | null,
+      [current.bankAccountId, current.bankAccountDestinoId].map((accountId) =>
+        accountId ? String(accountId) : accountId,
+      ),
+    );
+
+    const normalizedUpdates = { ...updates };
+    if (Object.hasOwn(normalizedUpdates, "descricao"))
+      normalizedUpdates.descricao = validated.descricao;
+    if (Object.hasOwn(normalizedUpdates, "valor"))
+      normalizedUpdates.valor = validated.valor;
+    if (Object.hasOwn(normalizedUpdates, "bankAccountId"))
+      normalizedUpdates.bankAccountId = validated.bankAccountId;
+    if (Object.hasOwn(normalizedUpdates, "bankAccountDestinoId"))
+      normalizedUpdates.bankAccountDestinoId = validated.bankAccountDestinoId;
+    if (Object.hasOwn(normalizedUpdates, "conciliadoComId"))
+      normalizedUpdates.conciliadoComId = validated.conciliadoComId;
+    if (Object.hasOwn(normalizedUpdates, "transferenciaComId"))
+      normalizedUpdates.transferenciaComId = validated.transferenciaComId;
+
     const transaction = await TransactionModel.findByIdAndUpdate(
       id,
-      { $set: updates },
+      { $set: normalizedUpdates },
       { new: true, runValidators: true },
     );
     if (!transaction) return notFound();
 
     return Response.json({ success: true, data: transaction });
   } catch (error) {
+    if (error instanceof FinancialValidationError) {
+      return Response.json(
+        { success: false, error: error.message },
+        { status: error.status },
+      );
+    }
     if (
       error instanceof mongoose.Error.ValidationError ||
       error instanceof mongoose.Error.CastError

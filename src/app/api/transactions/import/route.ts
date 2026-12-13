@@ -1,8 +1,17 @@
 import mongoose from "mongoose";
 
+import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
+import {
+  FinancialValidationError,
+  validateBankAccountReferences,
+} from "@/lib/financial-validation";
 
 export const runtime = "nodejs";
+
+const FinancialBankAccount = BankAccount as unknown as mongoose.Model<
+  Record<string, unknown>
+>;
 
 const transactionTypes = [
   "Receita",
@@ -190,6 +199,16 @@ export async function POST(request: Request) {
 
   try {
     await import("@/lib/mongodb").then(({ connectDB }) => connectDB());
+    await validateBankAccountReferences(
+      [bankAccountId ? String(bankAccountId) : undefined],
+      async (id) =>
+        (await FinancialBankAccount.findById(id)
+          .select("_id ativo")
+          .lean()) as {
+          _id: unknown;
+          ativo?: boolean;
+        } | null,
+    );
     const created = await Promise.all(
       normalizedRows.map(async (row) => {
         const transaction = new Transaction({
@@ -225,6 +244,12 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
+    if (error instanceof FinancialValidationError) {
+      return Response.json(
+        { success: false, error: error.message },
+        { status: error.status },
+      );
+    }
     if (error instanceof mongoose.Error.ValidationError) {
       return Response.json(
         { success: false, error: "Dados inválidos para importação." },

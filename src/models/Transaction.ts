@@ -17,7 +17,7 @@ const TransactionSchema = new mongoose.Schema(
     centroCusto: String,
     planoContas: String,
     formaPagamento: String,
-    valor: { type: Number, required: true },
+    valor: { type: Number, required: true, min: Number.MIN_VALUE },
     status: { type: String, enum: ["Pago", "Aberto", "Vencido"] },
     dataVencimento: Date,
     dataPagamento: Date,

@@ -173,7 +173,10 @@ test("recupera após a falha da tentativa inicial", async () => {
 });
 
 test("recupera após uma conexão ficar desconectada", async () => {
-  const firstConnection = connection();
+  const connectionState = { readyState: 1 };
+  const firstConnection = {
+    connection: connectionState,
+  } as unknown as typeof mongoose;
   let attempts = 0;
 
   await withConnectMock(
@@ -183,7 +186,7 @@ test("recupera após uma conexão ficar desconectada", async () => {
     }) as typeof mongoose.connect,
     async (connect) => {
       await connectDB(connect);
-      firstConnection.connection.readyState = 0;
+      connectionState.readyState = 0;
 
       await connectDB(connect);
 
