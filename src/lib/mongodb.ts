@@ -37,6 +37,12 @@ export async function connectDB() {
 
     cached.promise = mongooseInstance.connect(mongodbUri, {
       bufferCommands: false,
+      // Render is a long-running web service with short OLTP operations.
+      // Fail fast on infrastructure/DNS outages instead of holding requests
+      // for the driver's much longer default server-selection period.
+      connectTimeoutMS: 10_000,
+      serverSelectionTimeoutMS: 10_000,
+      socketTimeoutMS: 30_000,
     });
   }
 

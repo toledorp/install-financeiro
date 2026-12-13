@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowRight,
@@ -28,6 +28,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { apiFetch } from "@/lib/api";
 import {
   Sheet,
   SheetContent,
@@ -44,6 +45,7 @@ const navigation = [
   { label: "Relatórios", icon: FileBarChart2 },
   { label: "Centros de Custo", icon: FolderKanban },
   { label: "Plano de Contas", icon: BookOpen },
+  { label: "Contas Bancárias", icon: WalletCards },
 ];
 
 interface DashboardData {
@@ -117,6 +119,16 @@ type DashboardTransaction = {
   valor: number;
   status?: string;
   createdAt?: string;
+  dataPagamento?: string | null;
+  dataVencimento?: string | null;
+  bankAccountId?: string | null;
+};
+
+type DashboardBankAccount = {
+  _id: string;
+  banco: string;
+  nome: string;
+  saldoAtual: number;
 };
 
 function Brand() {
@@ -151,6 +163,51 @@ function SidebarContent() {
             <Link
               key={label}
               href="/lancamentos"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Listagem Financeira" ? (
+            <Link
+              key={label}
+              href="/listagem-financeira"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Importação CSV" ? (
+            <Link
+              key={label}
+              href="/importacao-csv"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Conciliação" ? (
+            <Link
+              key={label}
+              href="/conciliacao"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Relatórios" ? (
+            <Link
+              key={label}
+              href="/relatorios/bancos"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Contas Bancárias" ? (
+            <Link
+              key={label}
+              href="/contas-bancarias"
               className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
             >
               <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
@@ -243,25 +300,35 @@ export default function Home() {
   const [state, setState] = useState<DashboardState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [transactions, setTransactions] = useState<DashboardTransaction[]>([]);
+  const [accounts, setAccounts] = useState<DashboardBankAccount[]>([]);
+  const [selectedBankId, setSelectedBankId] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadDashboard() {
       try {
-        const [response, transactionsResponse] = await Promise.all([
-          fetch("/api/dashboard", {
-            cache: "no-store",
-            signal: controller.signal,
-          }),
-          fetch("/api/transactions", {
-            cache: "no-store",
-            signal: controller.signal,
-          }),
-        ]);
-        const [result, transactionsResult] = await Promise.all([
+        const [response, transactionsResponse, accountsResponse] =
+          await Promise.all([
+            apiFetch("/api/dashboard", {
+              cache: "no-store",
+              signal: controller.signal,
+            }),
+            apiFetch("/api/transactions", {
+              cache: "no-store",
+              signal: controller.signal,
+            }),
+            apiFetch("/api/bank-accounts", {
+              cache: "no-store",
+              signal: controller.signal,
+            }),
+          ]);
+        const [result, transactionsResult, accountsResult] = await Promise.all([
           response.json(),
           transactionsResponse.json(),
+          accountsResponse.json(),
         ]);
         if (
           !transactionsResponse.ok ||
@@ -271,6 +338,13 @@ export default function Home() {
           throw new Error("Não foi possível carregar os lançamentos.");
         }
         setTransactions(transactionsResult.data);
+        if (
+          accountsResponse.ok &&
+          accountsResult.success &&
+          Array.isArray(accountsResult.data)
+        ) {
+          setAccounts(accountsResult.data);
+        }
         if (!response.ok || !result.success || !result.data) {
           throw new Error(
             typeof result.error === "string"
@@ -295,6 +369,57 @@ export default function Home() {
     void loadDashboard();
     return () => controller.abort();
   }, [attempt]);
+
+  const visibleTransactions = useMemo(
+    () =>
+      transactions.filter((item) => {
+        if (selectedBankId && item.bankAccountId !== selectedBankId)
+          return false;
+        const referenceDate =
+          item.dataPagamento || item.dataVencimento || item.createdAt;
+        if (!referenceDate) return !startDate && !endDate;
+        const normalizedDate = new Date(referenceDate)
+          .toISOString()
+          .slice(0, 10);
+        if (startDate && normalizedDate < startDate) return false;
+        if (endDate && normalizedDate > endDate) return false;
+        return true;
+      }),
+    [endDate, selectedBankId, startDate, transactions],
+  );
+  const visibleState = useMemo<DashboardState>(() => {
+    if (
+      state.status !== "success" ||
+      (!selectedBankId && !startDate && !endDate)
+    )
+      return state;
+    return {
+      status: "success",
+      data: {
+        receitas: visibleTransactions
+          .filter((item) => item.tipo === "Receita")
+          .reduce((sum, item) => sum + item.valor, 0),
+        despesas: visibleTransactions
+          .filter((item) => item.tipo === "Despesa")
+          .reduce((sum, item) => sum + item.valor, 0),
+        saldo:
+          visibleTransactions
+            .filter((item) => item.tipo === "Receita")
+            .reduce((sum, item) => sum + item.valor, 0) -
+          visibleTransactions
+            .filter((item) => item.tipo === "Despesa")
+            .reduce((sum, item) => sum + item.valor, 0),
+        aberto: visibleTransactions
+          .filter((item) => item.status === "Aberto")
+          .reduce((sum, item) => sum + item.valor, 0),
+        totalLancamentos: visibleTransactions.length,
+      },
+    };
+  }, [endDate, selectedBankId, startDate, state, visibleTransactions]);
+  const consolidatedBalance = accounts.reduce(
+    (sum, account) => sum + account.saldoAtual,
+    0,
+  );
 
   return (
     <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
@@ -417,12 +542,72 @@ export default function Home() {
               </Button>
             </div>
           )}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-[#718078]">
+              Banco
+              <select
+                value={selectedBankId}
+                onChange={(event) => setSelectedBankId(event.target.value)}
+                className="h-9 min-w-[220px] rounded-md border border-[#dfe8e2] bg-white px-3 text-sm font-normal text-[#354a3e]"
+              >
+                <option value="">Todos os bancos</option>
+                {accounts.map((account) => (
+                  <option key={account._id} value={account._id}>
+                    {account.banco} · {account.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#718078]">
+              De
+              <input
+                type="date"
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+                className="h-9 rounded-md border border-[#dfe8e2] bg-white px-3 text-sm font-normal text-[#354a3e]"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium text-[#718078]">
+              Até
+              <input
+                type="date"
+                value={endDate}
+                min={startDate || undefined}
+                onChange={(event) => setEndDate(event.target.value)}
+                className="h-9 rounded-md border border-[#dfe8e2] bg-white px-3 text-sm font-normal text-[#354a3e]"
+              />
+            </label>
+            {(startDate || endDate || selectedBankId) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setSelectedBankId("");
+                  setStartDate("");
+                  setEndDate("");
+                }}
+                className="text-[#43876b]"
+              >
+                Limpar filtros
+              </Button>
+            )}
+            <div className="rounded-md border border-[#dfe8e2] bg-white px-4 py-2 text-right">
+              <p className="text-[11px] text-[#87958d]">Saldo consolidado</p>
+              <p className="text-sm font-semibold text-[#2e7055]">
+                {currency.format(consolidatedBalance)}
+              </p>
+            </div>
+          </div>
           <section
             aria-label="Indicadores financeiros"
             className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
           >
             {metrics.map((metric) => (
-              <MetricCard key={metric.label} metric={metric} state={state} />
+              <MetricCard
+                key={metric.label}
+                metric={metric}
+                state={visibleState}
+              />
             ))}
           </section>
           <p className="mt-3 text-xs text-[#718078]">
@@ -431,7 +616,7 @@ export default function Home() {
             contagem total e, quando em aberto, no valor em aberto.
           </p>
           {state.status === "success" && (
-            <DashboardDetails transactions={transactions} />
+            <DashboardDetails transactions={visibleTransactions} />
           )}
         </main>
       </div>

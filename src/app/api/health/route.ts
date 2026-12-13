@@ -7,7 +7,8 @@ export async function GET() {
     await connectDB();
 
     return Response.json({ success: true, message: "MongoDB conectado" });
-  } catch {
+  } catch (error) {
+    console.error("[api/health] Falha na conexão com o MongoDB", error);
     return Response.json(
       { success: false, message: "Erro na conexão" },
       { status: 500 },

@@ -67,6 +67,8 @@ export async function POST(request: Request) {
     dataVencimento,
     dataPagamento,
     observacoes,
+    bankAccountId,
+    bankAccountDestinoId,
   } = body as Record<string, unknown>;
 
   if (
@@ -85,13 +87,23 @@ export async function POST(request: Request) {
     ].includes(String(tipo)) ||
     !["Pago", "Aberto", "Vencido"].includes(String(status)) ||
     !isValidOptionalDate(dataVencimento) ||
-    !isValidOptionalDate(dataPagamento)
+    !isValidOptionalDate(dataPagamento) ||
+    (bankAccountId !== undefined &&
+      bankAccountId !== null &&
+      !mongoose.isObjectIdOrHexString(String(bankAccountId))) ||
+    (bankAccountDestinoId !== undefined &&
+      bankAccountDestinoId !== null &&
+      !mongoose.isObjectIdOrHexString(String(bankAccountDestinoId))) ||
+    (tipo === "Transferencia" &&
+      (!bankAccountId ||
+        !bankAccountDestinoId ||
+        String(bankAccountId) === String(bankAccountDestinoId)))
   ) {
     return Response.json(
       {
         success: false,
         error:
-          "Informe tipo, status, descrição, valor positivo e datas válidos.",
+          "Informe dados válidos. Transferências precisam de contas de origem e destino diferentes.",
       },
       { status: 400 },
     );
@@ -110,6 +122,8 @@ export async function POST(request: Request) {
       dataVencimento: dataVencimento || undefined,
       dataPagamento: dataPagamento || undefined,
       observacoes,
+      bankAccountId: bankAccountId || undefined,
+      bankAccountDestinoId: bankAccountDestinoId || undefined,
     });
     await transaction.validate();
 
