@@ -7,6 +7,11 @@ import {
   validateTransactionAccounts,
   validateTransactionData,
 } from "@/lib/financial-validation";
+import {
+  isReciprocalTransferPair,
+  isTransferPairDeletionSafe,
+  isSourceTransferMovement,
+} from "@/lib/transfer-integrity";
 
 export const runtime = "nodejs";
 
@@ -52,6 +57,18 @@ function notFound() {
     { status: 404 },
   );
 }
+
+function transferConflict() {
+  return Response.json(
+    {
+      success: false,
+      error: "A transferência relacionada está inconsistente ou indisponível.",
+    },
+    { status: 409 },
+  );
+}
+
+class TransferConflictError extends Error {}
 
 export async function GET(_request: Request, { params }: RouteContext) {
   const { id } = await params;
@@ -112,7 +129,42 @@ export async function PUT(request: Request, { params }: RouteContext) {
     const current = await TransactionModel.findById(id).lean();
     if (!current) return notFound();
 
-    const merged = { ...current, ...updates };
+    const counterpart = current.transferenciaComId
+      ? await TransactionModel.findById(current.transferenciaComId).lean()
+      : null;
+    if (
+      current.transferenciaComId &&
+      (!counterpart || !isReciprocalTransferPair(current, counterpart))
+    ) {
+      return transferConflict();
+    }
+    const currentIsSource = counterpart
+      ? isSourceTransferMovement(current, counterpart)
+      : true;
+    const validationBase =
+      counterpart && !currentIsSource
+        ? {
+            ...current,
+            bankAccountId: counterpart.bankAccountId,
+            bankAccountDestinoId: current.bankAccountId,
+          }
+        : current;
+    const validationUpdates = { ...updates };
+    if (
+      counterpart &&
+      !currentIsSource &&
+      (Object.hasOwn(updates, "bankAccountId") ||
+        Object.hasOwn(updates, "bankAccountDestinoId"))
+    ) {
+      validationUpdates.bankAccountDestinoId = Object.hasOwn(
+        updates,
+        "bankAccountId",
+      )
+        ? updates.bankAccountId
+        : updates.bankAccountDestinoId;
+      delete validationUpdates.bankAccountId;
+    }
+    const merged = { ...validationBase, ...validationUpdates };
     const validated = validateTransactionData(merged);
     await validateTransactionAccounts(
       validated,
@@ -139,6 +191,86 @@ export async function PUT(request: Request, { params }: RouteContext) {
     if (Object.hasOwn(normalizedUpdates, "transferenciaComId"))
       normalizedUpdates.transferenciaComId = validated.transferenciaComId;
 
+    if (current.transferenciaComId) {
+      if (
+        Object.hasOwn(updates, "transferenciaComId") &&
+        String(validated.transferenciaComId) !==
+          String(current.transferenciaComId)
+      ) {
+        return transferConflict();
+      }
+      if (validated.tipo !== "Transferencia") return transferConflict();
+    }
+
+    if (counterpart) {
+      const session = await mongoose.startSession();
+      try {
+        if (!currentIsSource) {
+          if (
+            Object.hasOwn(updates, "bankAccountId") ||
+            Object.hasOwn(updates, "bankAccountDestinoId")
+          )
+            normalizedUpdates.bankAccountId = validated.bankAccountDestinoId;
+          delete normalizedUpdates.bankAccountDestinoId;
+        }
+        let updated;
+        await session.withTransaction(async () => {
+          updated = await TransactionModel.findOneAndUpdate(
+            { _id: id, transferenciaComId: counterpart._id },
+            { $set: normalizedUpdates },
+            { new: true, runValidators: true, session },
+          );
+          if (!updated) throw new TransferConflictError();
+
+          const mirroredUpdates: Record<string, unknown> = {};
+          const financialFields = [
+            "tipo",
+            "valor",
+            "status",
+            "dataVencimento",
+            "dataPagamento",
+            "bankAccountId",
+            "bankAccountDestinoId",
+          ];
+          if (financialFields.some((field) => Object.hasOwn(updates, field))) {
+            mirroredUpdates.tipo = "Transferencia";
+            mirroredUpdates.valor = validated.valor;
+            mirroredUpdates.status = validated.status;
+            if (Object.hasOwn(updates, "dataVencimento"))
+              mirroredUpdates.dataVencimento = validated.dataVencimento;
+            if (Object.hasOwn(updates, "dataPagamento"))
+              mirroredUpdates.dataPagamento = validated.dataPagamento;
+            if (currentIsSource) {
+              mirroredUpdates.bankAccountId = validated.bankAccountDestinoId;
+            } else {
+              mirroredUpdates.bankAccountId = validated.bankAccountId;
+              mirroredUpdates.bankAccountDestinoId =
+                validated.bankAccountDestinoId;
+            }
+          }
+          if (Object.keys(mirroredUpdates).length > 0) {
+            const mirroredUpdate: {
+              $set: Record<string, unknown>;
+              $unset?: Record<string, string>;
+            } = { $set: mirroredUpdates };
+            if (currentIsSource) {
+              mirroredUpdate.$unset = { bankAccountDestinoId: "" };
+            }
+            const mirrored = await TransactionModel.findOneAndUpdate(
+              { _id: counterpart._id, transferenciaComId: id },
+              mirroredUpdate,
+              { new: true, runValidators: true, session },
+            );
+            if (!mirrored) throw new TransferConflictError();
+          }
+        });
+        if (!updated) return transferConflict();
+        return Response.json({ success: true, data: updated });
+      } finally {
+        await session.endSession();
+      }
+    }
+
     const transaction = await TransactionModel.findByIdAndUpdate(
       id,
       { $set: normalizedUpdates },
@@ -148,6 +280,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
 
     return Response.json({ success: true, data: transaction });
   } catch (error) {
+    if (error instanceof TransferConflictError) return transferConflict();
     if (error instanceof FinancialValidationError) {
       return Response.json(
         { success: false, error: error.message },
@@ -178,11 +311,57 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
   try {
     const { connectDB } = await import("@/lib/mongodb");
     await connectDB();
-    const transaction = await TransactionModel.findByIdAndDelete(id);
+    const transaction = await TransactionModel.findById(id).lean();
     if (!transaction) return notFound();
 
+    if (transaction.transferenciaComId) {
+      const counterpart = await TransactionModel.findById(
+        transaction.transferenciaComId,
+      ).lean();
+      if (!counterpart || !isReciprocalTransferPair(transaction, counterpart))
+        return transferConflict();
+      if (!isTransferPairDeletionSafe(transaction, counterpart))
+        return Response.json(
+          {
+            success: false,
+            error:
+              "Desconcilie a transferência e preserve os movimentos importados antes de removê-la.",
+          },
+          { status: 409 },
+        );
+
+      const session = await mongoose.startSession();
+      try {
+        let deleted = false;
+        await session.withTransaction(async () => {
+          const result = await TransactionModel.deleteOne(
+            { _id: id, transferenciaComId: counterpart._id },
+            { session },
+          );
+          if (result.deletedCount !== 1) throw new TransferConflictError();
+          const counterpartResult = await TransactionModel.deleteOne(
+            { _id: counterpart._id, transferenciaComId: id },
+            { session },
+          );
+          if (counterpartResult.deletedCount !== 1)
+            throw new TransferConflictError();
+          deleted = true;
+        });
+        if (!deleted) return transferConflict();
+        return Response.json({
+          success: true,
+          message: "Lançamentos removidos",
+        });
+      } finally {
+        await session.endSession();
+      }
+    }
+
+    await TransactionModel.deleteOne({ _id: id });
+
     return Response.json({ success: true, message: "Lançamento removido" });
-  } catch {
+  } catch (error) {
+    if (error instanceof TransferConflictError) return transferConflict();
     return Response.json(
       { success: false, error: "Erro ao remover lançamento" },
       { status: 500 },

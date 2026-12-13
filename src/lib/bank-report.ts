@@ -1,3 +1,5 @@
+import { isCanonicalTransfer } from "./transfer-integrity.ts";
+
 export type BankReportAccount = {
   _id: string;
   banco: string;
@@ -9,12 +11,14 @@ export type BankReportTransaction = {
   _id: string;
   descricao: string;
   tipo?: string;
+  status?: string | null;
   valor: number;
   dataPagamento?: string | null;
   dataVencimento?: string | null;
   createdAt?: string;
   bankAccountId?: string | null;
   bankAccountDestinoId?: string | null;
+  transferenciaComId?: string | null;
 };
 
 export type BankReportMovement = BankReportTransaction & {
@@ -34,6 +38,7 @@ export function getBankMovements(
   endDate: string,
 ): BankReportMovement[] {
   return transactions.flatMap((item) => {
+    if (!isCanonicalTransfer(item, transactions)) return [];
     const date = referenceDate(item);
     const normalizedDate = date
       ? new Date(date).toISOString().slice(0, 10)

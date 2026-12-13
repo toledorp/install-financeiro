@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 
 import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
+import { isCanonicalTransfer } from "@/lib/transfer-integrity";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,9 @@ export async function GET() {
             { bankAccountDestinoId: { $in: accountIds } },
           ],
         })
-          .select("tipo valor bankAccountId bankAccountDestinoId")
+          .select(
+            "_id tipo status valor bankAccountId bankAccountDestinoId transferenciaComId dataPagamento dataVencimento",
+          )
           .lean()
       : [];
     const balances = new Map(
@@ -35,6 +38,7 @@ export async function GET() {
       ]),
     );
     for (const transaction of transactions) {
+      if (!isCanonicalTransfer(transaction, transactions)) continue;
       const sourceId = transaction.bankAccountId
         ? String(transaction.bankAccountId)
         : "";

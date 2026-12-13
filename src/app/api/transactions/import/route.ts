@@ -6,6 +6,12 @@ import {
   FinancialValidationError,
   validateBankAccountReferences,
 } from "@/lib/financial-validation";
+import {
+  linkTransferPair,
+  selectTransferCandidate,
+  TransferLinkConflictError,
+  type TransferCandidate,
+} from "@/lib/transfer-integrity";
 
 export const runtime = "nodejs";
 
@@ -45,26 +51,14 @@ function oppositeTransactionType(type?: string) {
   return undefined;
 }
 
-function sharedDescriptionWords(first: string, second: string) {
-  const words = (value: string) =>
-    new Set(
-      value
-        .toLocaleLowerCase("pt-BR")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .split(/[^a-z0-9]+/)
-        .filter((word) => word.length >= 3),
-    );
-  const secondWords = words(second);
-  return [...words(first)].filter((word) => secondWords.has(word)).length;
-}
-
 async function detectTransfer(
   transaction: mongoose.HydratedDocument<unknown>,
   bankAccountId: string,
+  ownAccountIds: string[],
 ) {
   const oppositeType = oppositeTransactionType(String(transaction.get("tipo")));
-  const date = transaction.get("dataPagamento") as Date | undefined;
+  const date = (transaction.get("dataPagamento") ||
+    transaction.get("dataVencimento")) as Date | undefined;
   if (!oppositeType || !date) return false;
   const start = new Date(date);
   start.setUTCDate(start.getUTCDate() - 3);
@@ -76,48 +70,74 @@ async function detectTransfer(
     .ne(transaction._id)
     .where("bankAccountId")
     .ne(accountObjectId)
+    .where("bankAccountId")
+    .in(ownAccountIds)
     .where("valor")
     .equals(transaction.get("valor"))
     .where("tipo")
     .equals(oppositeType)
     .where("transferenciaComId")
     .exists(false)
-    .where("dataPagamento")
-    .gte(start as never)
-    .lte(end as never)
-    .sort({ dataPagamento: 1 })
-    .limit(10);
+    .or([
+      { dataPagamento: { $gte: start, $lte: end } },
+      { dataVencimento: { $gte: start, $lte: end } },
+    ])
+    .sort({ dataPagamento: 1 });
+  const source: TransferCandidate = {
+    _id: transaction._id,
+    tipo: String(transaction.get("tipo")),
+    status: String(transaction.get("status")),
+    valor: Number(transaction.get("valor")),
+    descricao: String(transaction.get("descricao")),
+    bankAccountId: transaction.get("bankAccountId"),
+    dataPagamento: transaction.get("dataPagamento") as Date | undefined,
+    dataVencimento: transaction.get("dataVencimento") as Date | undefined,
+  };
+  const selected = selectTransferCandidate(
+    source,
+    candidates.map((item) => ({
+      _id: item._id,
+      tipo: String(item.get("tipo")),
+      status: String(item.get("status")),
+      valor: Number(item.get("valor")),
+      descricao: String(item.get("descricao")),
+      bankAccountId: item.get("bankAccountId"),
+      dataPagamento: item.get("dataPagamento") as Date | undefined,
+      dataVencimento: item.get("dataVencimento") as Date | undefined,
+    })),
+  );
+  if (!selected) return false;
   const candidate = candidates.find(
-    (item) =>
-      sharedDescriptionWords(
-        String(transaction.get("descricao")),
-        item.descricao,
-      ) > 0,
+    (item) => String(item._id) === String(selected._id),
   );
   if (!candidate) return false;
-  await Promise.all([
-    Transaction.updateOne(
-      { _id: transaction._id },
-      {
-        $set: {
-          tipo: "Transferencia",
-          bankAccountDestinoId: candidate.bankAccountId,
-          transferenciaComId: candidate._id,
+
+  const session = await mongoose.startSession();
+  try {
+    try {
+      const currentIsSource = String(transaction.get("tipo")) === "Despesa";
+      const sourceMovement = currentIsSource ? transaction : candidate;
+      const destinationMovement = currentIsSource ? candidate : transaction;
+      return await linkTransferPair(
+        Transaction as unknown as {
+          updateOne: (
+            filter: Record<string, unknown>,
+            update: Record<string, unknown>,
+            options: { session: unknown },
+          ) => Promise<{ matchedCount: number }>;
         },
-      },
-    ),
-    Transaction.updateOne(
-      { _id: candidate._id },
-      {
-        $set: {
-          tipo: "Transferencia",
-          bankAccountDestinoId: transaction.get("bankAccountId"),
-          transferenciaComId: transaction._id,
-        },
-      },
-    ),
-  ]);
-  return true;
+        session,
+        sourceMovement._id,
+        destinationMovement.get("bankAccountId"),
+        destinationMovement._id,
+      );
+    } catch (error) {
+      if (error instanceof TransferLinkConflictError) return false;
+      throw error;
+    }
+  } finally {
+    await session.endSession();
+  }
 }
 
 function validDate(value?: string) {
@@ -209,6 +229,8 @@ export async function POST(request: Request) {
           ativo?: boolean;
         } | null,
     );
+    const ownAccounts = await FinancialBankAccount.find().select("_id").lean();
+    const ownAccountIds = ownAccounts.map((account) => String(account._id));
     const created = await Promise.all(
       normalizedRows.map(async (row) => {
         const transaction = new Transaction({
@@ -234,7 +256,11 @@ export async function POST(request: Request) {
             created
               .filter((transaction) => transaction.origem === "OFX")
               .map((transaction) =>
-                detectTransfer(transaction, String(bankAccountId)),
+                detectTransfer(
+                  transaction,
+                  String(bankAccountId),
+                  ownAccountIds,
+                ),
               ),
           )
         ).filter(Boolean).length
