@@ -17,6 +17,7 @@ if (!cached) {
 }
 
 type MongoEnvironment = Record<string, string | undefined>;
+type MongoConnector = typeof mongooseInstance.connect;
 
 export function getMongoUri(env: MongoEnvironment = process.env) {
   const uri = env.MONGODB_URI?.trim();
@@ -58,20 +59,31 @@ function configureDns(env: MongoEnvironment = process.env) {
   }
 }
 
-export async function connectDB() {
+export async function connectDB(
+  connect: MongoConnector = mongooseInstance.connect.bind(mongooseInstance),
+) {
   if (cached.conn?.connection.readyState === 1) {
     return cached.conn;
   }
 
   if (cached.promise) {
+    const pendingPromise = cached.promise;
+
     try {
-      const connection = await cached.promise;
+      const connection = await pendingPromise;
       if (connection.connection.readyState === 1) {
-        cached.conn = connection;
+        if (cached.promise === pendingPromise) {
+          cached.conn = connection;
+          cached.promise = null;
+        }
         return connection;
       }
     } catch {
       // Clear the failed promise below so the next request can retry.
+    }
+
+    if (cached.promise !== pendingPromise) {
+      return connectDB(connect);
     }
 
     cached.promise = null;
@@ -80,20 +92,26 @@ export async function connectDB() {
 
   cached.conn = null;
   configureDns();
-  cached.promise = mongooseInstance.connect(
+  const connectionPromise = connect(
     getMongoUri(),
     getMongoConnectionOptions(),
   );
+  cached.promise = connectionPromise;
 
   try {
-    cached.conn = await cached.promise;
+    const connection = await connectionPromise;
+    if (cached.promise === connectionPromise) {
+      cached.conn = connection;
+      cached.promise = null;
+    }
+    return connection;
   } catch (error) {
-    cached.promise = null;
-    cached.conn = null;
+    if (cached.promise === connectionPromise) {
+      cached.promise = null;
+      cached.conn = null;
+    }
     throw error;
   }
-
-  return cached.conn;
 }
 
 declare global {

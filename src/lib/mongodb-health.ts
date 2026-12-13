@@ -27,3 +27,7 @@ export function healthResponse(available: boolean) {
     { status: available ? 200 : 503 },
   );
 }
+
+export function logHealthCheckFailure() {
+  console.error("[api/health] MongoDB indisponível");
+}
