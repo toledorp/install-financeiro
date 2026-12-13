@@ -69,6 +69,15 @@ Estrutura base do sistema.
 - [x] Transferências entre contas próprias
 - [x] Detecção automática de transferências na importação
 
+## Preparacao de producao
+
+- [x] Conexao Mongoose reutilizavel sem falha durante o build
+- [x] Selecao opcional do banco por `MONGODB_DB`
+- [x] Health check com ping real e status HTTP 503 em indisponibilidade
+- [x] Documentacao da separacao `test` / desenvolvimento / producao
+- [ ] Configurar variaveis e IPs de saida no Render/Vercel
+- [ ] Criar `install_financeiro_dev` e `install_financeiro_prod` apos aprovacao
+
 ## Backlog Técnico
 
 ### Alta Prioridade
