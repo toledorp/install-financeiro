@@ -13,6 +13,7 @@ import {
   isTransferPairDeletionSafe,
   isSourceTransferMovement,
 } from "@/lib/transfer-integrity";
+import { requireAuthenticated } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -72,6 +73,8 @@ function transferConflict() {
 class TransferConflictError extends Error {}
 
 export async function GET(_request: Request, { params }: RouteContext) {
+  const unauthorized = await requireAuthenticated(_request);
+  if (unauthorized) return unauthorized;
   const { id } = await params;
   if (!mongoose.isObjectIdOrHexString(id)) return invalidId();
 
@@ -91,6 +94,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
 }
 
 export async function PUT(request: Request, { params }: RouteContext) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   const { id } = await params;
   if (!mongoose.isObjectIdOrHexString(id)) return invalidId();
 
@@ -314,6 +319,8 @@ export async function PUT(request: Request, { params }: RouteContext) {
 }
 
 export async function DELETE(_request: Request, { params }: RouteContext) {
+  const unauthorized = await requireAuthenticated(_request);
+  if (unauthorized) return unauthorized;
   const { id } = await params;
   if (!mongoose.isObjectIdOrHexString(id)) return invalidId();
 

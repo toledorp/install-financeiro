@@ -28,11 +28,32 @@ export function middleware(request: NextRequest) {
     return new NextResponse(null, { status: 204, headers });
   }
 
+  const pathname = request.nextUrl.pathname;
+  const publicPath =
+    pathname === "/login" ||
+    pathname === "/api/health" ||
+    pathname === "/api/auth/login" ||
+    pathname === "/api/auth/logout";
+  const isApi = pathname.startsWith("/api/");
+  const hasSessionCookie = request.cookies.has("install_session");
+
+  if (!publicPath && !hasSessionCookie) {
+    if (isApi) {
+      return new NextResponse(
+        JSON.stringify({ success: false, error: "Não autenticado" }),
+        { status: 401, headers: { "Content-Type": "application/json", ...headers } },
+      );
+    }
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("next", pathname);
+    return NextResponse.redirect(loginUrl);
+  }
+
   const response = NextResponse.next();
   headers.forEach((value, key) => response.headers.set(key, value));
   return response;
 }
 
 export const config = {
-  matcher: "/api/:path*",
+  matcher: ["/api/:path*", "/((?!_next/static|_next/image|favicon.ico).*)"],
 };

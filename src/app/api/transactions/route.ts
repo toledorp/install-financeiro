@@ -8,6 +8,7 @@ import {
   validateTransactionData,
 } from "@/lib/financial-validation";
 import { civilDateToUtcDate } from "@/lib/financial-date";
+import { requireAuthenticated } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,9 @@ const FinancialBankAccount = BankAccount as unknown as mongoose.Model<
   Record<string, unknown>
 >;
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   try {
     const { connectDB } = await import("@/lib/mongodb");
     await connectDB();
@@ -38,6 +41,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   let body: unknown;
 
   try {

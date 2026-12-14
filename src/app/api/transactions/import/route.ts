@@ -14,6 +14,7 @@ import {
 } from "@/lib/transfer-integrity";
 import { civilDateToUtcDate, isValidCivilDate } from "@/lib/financial-date";
 import { parseMoneyInput } from "@/lib/money";
+import { requireAuthenticated } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -160,6 +161,8 @@ function validateRow(row: ImportRow) {
 }
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   let body: unknown;
   try {
     body = await request.json();

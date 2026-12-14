@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
 import { parseMoneyInput } from "@/lib/money";
+import { requireAuthenticated } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,8 @@ function validId(id: string) {
 }
 
 export async function GET(_request: Request, { params }: RouteContext) {
+  const unauthorized = await requireAuthenticated(_request);
+  if (unauthorized) return unauthorized;
   const { id } = await params;
   if (!validId(id))
     return NextResponse.json({ error: "Conta inválida." }, { status: 400 });
@@ -32,6 +35,8 @@ export async function GET(_request: Request, { params }: RouteContext) {
 }
 
 export async function DELETE(_request: Request, { params }: RouteContext) {
+  const unauthorized = await requireAuthenticated(_request);
+  if (unauthorized) return unauthorized;
   const { id } = await params;
   if (!validId(id))
     return NextResponse.json({ error: "Conta inválida." }, { status: 400 });
@@ -63,6 +68,8 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
 }
 
 export async function PUT(request: Request, { params }: RouteContext) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   const { id } = await params;
   if (!validId(id))
     return NextResponse.json({ error: "Conta inválida." }, { status: 400 });

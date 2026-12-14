@@ -1,5 +1,6 @@
 import Transaction from "@/models/Transaction";
 import { fromCents } from "@/lib/money";
+import { requireAuthenticated } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,9 @@ type DashboardTotals = {
   inconsistentes: number;
 };
 
-export async function GET() {
+export async function GET(request: Request) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   try {
     const { connectDB } = await import("@/lib/mongodb");
     await connectDB();
