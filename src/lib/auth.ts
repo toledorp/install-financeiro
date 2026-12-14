@@ -55,7 +55,7 @@ function configuredUsers(): AuthUser[] {
   try {
     const users = JSON.parse(raw) as unknown;
     if (!Array.isArray(users) || users.length === 0) throw new Error();
-    return users.filter((user): user is AuthUser =>
+    const validUsers = users.filter((user): user is AuthUser =>
       Boolean(
         user &&
         typeof user === "object" &&
@@ -63,6 +63,8 @@ function configuredUsers(): AuthUser[] {
         typeof (user as AuthUser).passwordHash === "string",
       ),
     );
+    if (validUsers.length === 0) throw new Error();
+    return validUsers;
   } catch {
     throw new AuthConfigurationError("Usuários autorizados inválidos.");
   }
