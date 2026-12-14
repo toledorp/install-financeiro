@@ -1,9 +1,11 @@
 import { connectDB } from "@/lib/mongodb";
-import { clearedSessionCookie, revokeSession } from "@/lib/auth";
+import { clearedCsrfCookie, clearedSessionCookie, requireAuthenticated, revokeSession } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
   try {
     await connectDB();
     await revokeSession(request);
@@ -12,5 +14,6 @@ export async function POST(request: Request) {
   }
   const response = Response.json({ success: true });
   response.headers.set("Set-Cookie", clearedSessionCookie());
+  response.headers.append("Set-Cookie", clearedCsrfCookie());
   return response;
 }

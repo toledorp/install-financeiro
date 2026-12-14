@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/mongodb";
 import {
   authenticate,
+  csrfCookie,
   publicAuthConfigurationError,
   sessionCookie,
 } from "@/lib/auth";
@@ -18,6 +19,7 @@ export async function POST(request: Request) {
     if (!session) return Response.json({ success: false, error: "Credenciais inválidas" }, { status: 401 });
     const response = Response.json({ success: true, data: { username: session.username } });
     response.headers.set("Set-Cookie", sessionCookie(session.token, session.expiresAt));
+    response.headers.append("Set-Cookie", csrfCookie(session.csrfToken, session.expiresAt));
     return response;
   } catch (error) {
     return Response.json(

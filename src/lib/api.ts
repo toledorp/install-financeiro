@@ -12,5 +12,14 @@ export function apiUrl(path: string) {
 }
 
 export function apiFetch(input: string, init?: RequestInit) {
-  return fetch(apiUrl(input), init);
+  const method = (init?.method ?? "GET").toUpperCase();
+  const headers = new Headers(init?.headers);
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && typeof document !== "undefined") {
+    const csrf = document.cookie
+      .split(";")
+      .map((part) => part.trim().split("="))
+      .find(([name]) => name === "install_csrf")?.[1];
+    if (csrf) headers.set("x-csrf-token", decodeURIComponent(csrf));
+  }
+  return fetch(apiUrl(input), { ...init, headers });
 }

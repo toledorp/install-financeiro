@@ -10,6 +10,7 @@ import AuthSession from "@/models/AuthSession";
 import { verifyPassword } from "@/lib/auth-crypto";
 
 export const SESSION_COOKIE = "install_session";
+export const CSRF_COOKIE = "install_csrf";
 const DEFAULT_SESSION_TTL_SECONDS = 8 * 60 * 60;
 const DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
 const DEFAULT_RATE_LIMIT_MAX_ATTEMPTS = 5;
@@ -23,6 +24,7 @@ type RateLimitRecord = {
 };
 type SessionRecord = {
   tokenHash: string;
+  csrfTokenHash: string;
   username: string;
   expiresAt: Date;
   revokedAt?: Date | null;
@@ -132,13 +134,14 @@ export async function authenticate(request: Request, username: string, password:
   }
   await clearFailedLogins(request);
   const token = randomBytes(32).toString("base64url");
+  const csrfToken = randomBytes(32).toString("base64url");
   const expiresAt = new Date(
     Date.now() +
       numberEnv("MVP_AUTH_SESSION_TTL_SECONDS", DEFAULT_SESSION_TTL_SECONDS, 300) *
         1000,
   );
-  await SessionModel.create({ tokenHash: hashKey(token), username, expiresAt });
-  return { token, username, expiresAt };
+  await SessionModel.create({ tokenHash: hashKey(token), csrfTokenHash: hashKey(csrfToken), username, expiresAt });
+  return { token, csrfToken, username, expiresAt };
 }
 
 function cookieValue(request: Request | NextRequest) {
@@ -149,20 +152,41 @@ function cookieValue(request: Request | NextRequest) {
     .find(([name]) => name === SESSION_COOKIE)?.[1];
 }
 
-export async function getAuthenticatedUser(request: Request | NextRequest) {
+function cookieValueByName(request: Request | NextRequest, name: string) {
+  return request.headers
+    .get("cookie")
+    ?.split(";")
+    .map((part) => part.trim().split("="))
+    .find(([cookieName]) => cookieName === name)?.[1];
+}
+
+async function getSession(request: Request | NextRequest) {
   const token = cookieValue(request);
   if (!token) return null;
-  const session = await SessionModel.findOne({
+  return SessionModel.findOne({
     tokenHash: hashKey(token),
     revokedAt: null,
     expiresAt: { $gt: new Date() },
   }).lean();
+}
+
+export async function getAuthenticatedUser(request: Request | NextRequest) {
+  const session = await getSession(request);
   return session?.username ?? null;
 }
 
 export async function requireAuthenticated(request: Request | NextRequest) {
   try {
-    if (await getAuthenticatedUser(request)) return null;
+    const session = await getSession(request);
+    if (!session) return Response.json({ success: false, error: "Não autenticado" }, { status: 401 });
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      const csrfCookie = cookieValueByName(request, CSRF_COOKIE);
+      const csrfHeader = request.headers.get("x-csrf-token");
+      if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader || hashKey(csrfHeader) !== session.csrfTokenHash) {
+        return Response.json({ success: false, error: "Requisição inválida" }, { status: 403 });
+      }
+    }
+    return null;
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
       return Response.json({ success: false, error: "Autenticação indisponível" }, { status: 503 });
@@ -182,8 +206,17 @@ export function sessionCookie(token: string, expiresAt: Date) {
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}${secure}`;
 }
 
+export function csrfCookie(token: string, expiresAt: Date) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${CSRF_COOKIE}=${encodeURIComponent(token)}; Path=/; SameSite=Lax; Max-Age=${Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000))}${secure}`;
+}
+
 export function clearedSessionCookie() {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+}
+
+export function clearedCsrfCookie() {
+  return `${CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 }
 
 export function publicAuthConfigurationError(error: unknown) {
