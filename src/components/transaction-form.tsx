@@ -189,9 +189,6 @@ function Editor({
             options: [
               ["Receita", "Receita"],
               ["Despesa", "Despesa"],
-              ["Transferencia", "Transferência"],
-              ["Emprestimo", "Empréstimo"],
-              ["Investimento", "Investimento"],
             ],
           },
           {
@@ -271,7 +268,7 @@ function Editor({
             </p>
           )}
         </div>
-        {tipo === "Transferencia" && (
+        {false && tipo === "Transferencia" && (
           <div className="space-y-2 sm:col-span-2">
             <label
               htmlFor="bankAccountDestinoId"

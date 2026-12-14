@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { disabledFeatureForPath, isMvpFeatureEnabled } from "@/lib/mvp-features";
 
 const allowedOrigins = (process.env.FRONTEND_URL ?? "")
   .split(",")
@@ -36,6 +37,11 @@ export function middleware(request: NextRequest) {
     pathname === "/api/auth/logout";
   const isApi = pathname.startsWith("/api/");
   const hasSessionCookie = request.cookies.has("install_session");
+
+  const disabledFeature = disabledFeatureForPath(pathname);
+  if (disabledFeature && !isMvpFeatureEnabled(disabledFeature)) {
+    return new NextResponse("Not Found", { status: 404, headers });
+  }
 
   if (!publicPath && !hasSessionCookie) {
     if (isApi) {

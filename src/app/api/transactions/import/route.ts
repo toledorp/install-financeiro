@@ -15,6 +15,7 @@ import {
 import { civilDateToUtcDate, isValidCivilDate } from "@/lib/financial-date";
 import { parseMoneyInput } from "@/lib/money";
 import { requireAuthenticated } from "@/lib/auth";
+import { featureDisabledResponse, isMvpFeatureEnabled } from "@/lib/mvp-features";
 
 export const runtime = "nodejs";
 
@@ -163,6 +164,7 @@ function validateRow(row: ImportRow) {
 export async function POST(request: Request) {
   const unauthorized = await requireAuthenticated(request);
   if (unauthorized) return unauthorized;
+  if (!isMvpFeatureEnabled("importacao")) return featureDisabledResponse();
   let body: unknown;
   try {
     body = await request.json();

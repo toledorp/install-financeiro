@@ -9,6 +9,7 @@ import {
 } from "@/lib/financial-validation";
 import { civilDateToUtcDate } from "@/lib/financial-date";
 import { requireAuthenticated } from "@/lib/auth";
+import { featureDisabledResponse, isMvpFeatureEnabled } from "@/lib/mvp-features";
 
 export const runtime = "nodejs";
 
@@ -61,8 +62,15 @@ export async function POST(request: Request) {
     );
   }
 
-  const { fornecedor, centroCusto, planoContas, formaPagamento, observacoes } =
-    body as Record<string, unknown>;
+  const input = body as Record<string, unknown>;
+  if (
+    !isMvpFeatureEnabled("transferencias") &&
+    (input.tipo === "Transferencia" || input.bankAccountDestinoId || input.transferenciaComId)
+  ) {
+    return featureDisabledResponse();
+  }
+
+  const { fornecedor, centroCusto, planoContas, formaPagamento, observacoes } = input;
 
   try {
     const validated = validateTransactionData(body);

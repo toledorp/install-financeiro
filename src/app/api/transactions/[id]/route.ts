@@ -14,6 +14,7 @@ import {
   isSourceTransferMovement,
 } from "@/lib/transfer-integrity";
 import { requireAuthenticated } from "@/lib/auth";
+import { featureDisabledResponse, isMvpFeatureEnabled } from "@/lib/mvp-features";
 
 export const runtime = "nodejs";
 
@@ -114,6 +115,23 @@ export async function PUT(request: Request, { params }: RouteContext) {
       { success: false, error: "Dados do lançamento inválidos" },
       { status: 400 },
     );
+  }
+  const updateInput = body as Record<string, unknown>;
+  if (
+    !isMvpFeatureEnabled("transferencias") &&
+    (updateInput.tipo === "Transferencia" ||
+      updateInput.bankAccountDestinoId ||
+      updateInput.transferenciaComId)
+  ) {
+    return featureDisabledResponse();
+  }
+  if (
+    !isMvpFeatureEnabled("conciliacao") &&
+    ("conciliacaoStatus" in updateInput ||
+      "conciliadoEm" in updateInput ||
+      "conciliadoComId" in updateInput)
+  ) {
+    return featureDisabledResponse();
   }
 
   const input = body as Record<string, unknown>;
