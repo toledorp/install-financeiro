@@ -35,25 +35,36 @@ Esta etapa nao cria, copia, migra ou exclui bancos e colecoes. A separacao futur
 
 Se consultas DNS SRV falharem no ambiente local, defina opcionalmente `MONGODB_DNS_SERVERS=1.1.1.1,8.8.8.8` e reinicie o servidor. Essa configuracao altera os servidores DNS usados pelo processo Node para consultas DNS. O endereco IP da aplicacao tambem precisa estar autorizado na lista de acesso do Atlas.
 
-## Arquitetura de producao
+## Arquitetura de produção do MVP
 
-- Frontend: Vercel.
-- Backend/API: Render Web Service usando `render.yaml`.
-- Banco: MongoDB Atlas, acessado somente pelo backend.
+O MVP é implantado como um único Web Service Next.js no Render: frontend, páginas e APIs usam o mesmo domínio HTTPS. O navegador não conecta diretamente ao MongoDB Atlas e nenhuma configuração da Vercel é necessária nesta fase.
 
-### Variaveis da Vercel
+Configure no Render, sem versionar valores:
 
-Configure `NEXT_PUBLIC_API_URL` com a URL publica do Web Service do Render, por exemplo `https://install-financeiro-api.onrender.com`. Essa variavel e publica e nao pode conter credenciais.
+- `MONGODB_URI`: string privada do Atlas;
+- `MONGODB_DB=install_financeiro_prod`;
+- `MONGODB_DNS_SERVERS`, somente se o ambiente exigir DNS explícito;
+- `MVP_AUTH_SESSION_SECRET`: segredo aleatório com pelo menos 32 caracteres;
+- `MVP_AUTH_USERS`: JSON com usuários previamente autorizados e hashes `scrypt`;
+- `MVP_ENABLE_IMPORT=false`, `MVP_ENABLE_RECONCILIATION=false`, `MVP_ENABLE_TRANSFERS=false` e `MVP_ENABLE_DEMO=false`.
 
-### Variaveis do Render
+`NEXT_PUBLIC_API_URL` deve permanecer vazio no serviço único para que as chamadas sejam same-origin. `FRONTEND_URL` pode ficar vazio; ele só é necessário para cenários futuros com frontend separado. O `render.yaml` configura build, start e health check. Nenhum segredo deve aparecer no repositório.
 
-Configure no servico `install-financeiro-api`:
+### Primeiro usuário
 
-- `MONGODB_URI`: string privada de conexao do Atlas;
-- `MONGODB_DB`: banco do ambiente (`test`, `install_financeiro_dev` ou `install_financeiro_prod`);
-- `FRONTEND_URL`: URL publica da Vercel, sem barra final.
+1. Gere localmente um hash `scrypt` para uma senha forte, sem gravar a senha em arquivo ou commit. A função usada pela aplicação é `hashPassword` em [`src/lib/auth-crypto.ts`](./src/lib/auth-crypto.ts).
+2. Configure `MVP_AUTH_USERS` no Render com o JSON do usuário e o hash gerado.
+3. Configure `MVP_AUTH_SESSION_SECRET` com um valor aleatório independente.
+4. Faça um deploy controlado e teste login, logout, expiração e bloqueio de API sem sessão.
 
-O arquivo `render.yaml` configura build, start e health check. O `MONGODB_URI` nunca deve ser commitado.
+Não existe cadastro público nem credencial padrão. Se os segredos obrigatórios estiverem ausentes, a autenticação falha de forma segura e o sistema não deve ser liberado ao cliente.
+
+### Backup, restauração e rollback
+
+- Configure backups e retenção no MongoDB Atlas antes de gravar dados de produção; valide uma restauração em ambiente separado.
+- Antes de cada atualização, registre o commit implantado e confirme o health check `/api/health`.
+- Em falha, reverta o serviço para o último commit aprovado no Render; não execute migrações automáticas nesta versão.
+- A restauração de dados deve ser feita somente com procedimento aprovado e nunca contra o banco `test` ou `install_financeiro_dev`.
 
 ### MongoDB Atlas
 

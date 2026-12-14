@@ -13,5 +13,25 @@ services:
         sync: false
       - key: MONGODB_DB
         sync: false
+      - key: MONGODB_DNS_SERVERS
+        sync: false
       - key: FRONTEND_URL
         sync: false
+      - key: MVP_AUTH_USERS
+        sync: false
+      - key: MVP_AUTH_SESSION_SECRET
+        sync: false
+      - key: MVP_AUTH_SESSION_TTL_SECONDS
+        value: "28800"
+      - key: MVP_AUTH_RATE_LIMIT_WINDOW_SECONDS
+        value: "900"
+      - key: MVP_AUTH_RATE_LIMIT_MAX_ATTEMPTS
+        value: "5"
+      - key: MVP_ENABLE_IMPORT
+        value: "false"
+      - key: MVP_ENABLE_RECONCILIATION
+        value: "false"
+      - key: MVP_ENABLE_TRANSFERS
+        value: "false"
+      - key: MVP_ENABLE_DEMO
+        value: "false"

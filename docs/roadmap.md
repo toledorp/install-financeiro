@@ -78,6 +78,19 @@ Estrutura base do sistema.
 - [ ] Configurar variaveis e IPs de saida no Render/Vercel
 - [ ] Criar `install_financeiro_dev` e `install_financeiro_prod` apos aprovacao
 
+## Release MVP v0.1.0
+
+- [x] Branch de release criada sem alterar `develop`
+- [x] Autenticação com sessões, logout, expiração e rate limit persistente
+- [x] APIs financeiras protegidas e health check público sanitizado
+- [x] Importação, conciliação, transferências e modo demonstração desabilitados por padrão
+- [x] Formulário manual com classificação financeira e datas de vencimento/pagamento
+- [x] Dashboard separado entre realizado, previsto e saldo bancário inicial
+- [x] Blueprint para serviço único Next.js no Render
+- [ ] Configurar segredos no Render sem versioná-los
+- [ ] Criar banco e usuário de produção no Atlas com permissões mínimas
+- [ ] Executar testes de fumaça no ambiente de produção antes de liberar ao cliente
+
 ## Backlog Técnico
 
 ### Alta Prioridade
