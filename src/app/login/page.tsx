@@ -22,12 +22,21 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
-      if (!response.ok) throw new Error("Credenciais inválidas");
+      if (!response.ok) {
+        setError(
+          response.status === 401
+            ? "Usuário ou senha inválidos."
+            : response.status === 503
+              ? "A autenticação está temporariamente indisponível."
+              : "Não foi possível iniciar a sessão. Tente novamente.",
+        );
+        return;
+      }
       const next = new URLSearchParams(window.location.search).get("next");
       router.replace(next || "/");
       router.refresh();
     } catch {
-      setError("Usuário ou senha inválidos.");
+      setError("Não foi possível conectar ao servidor. Tente novamente.");
     } finally {
       setLoading(false);
     }
@@ -37,14 +46,41 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-[#f5f7f6] p-6">
       <Card className="w-full max-w-md border-[#dbe6e1] shadow-sm">
         <CardHeader>
-          <CardTitle className="text-2xl text-[#24433f]">INSTALL Central Financeira</CardTitle>
-          <p className="text-sm text-muted-foreground">Entre para acessar seus lançamentos.</p>
+          <CardTitle className="text-2xl text-[#24433f]">
+            INSTALL Central Financeira
+          </CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Entre para acessar seus lançamentos.
+          </p>
         </CardHeader>
         <CardContent>
           <form className="space-y-4" onSubmit={submit}>
-            <label className="block text-sm font-medium">Usuário<input className="mt-1 w-full rounded-md border p-2" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
-            <label className="block text-sm font-medium">Senha<input className="mt-1 w-full rounded-md border p-2" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
-            {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+            <label className="block text-sm font-medium">
+              Usuário
+              <input
+                className="mt-1 w-full rounded-md border p-2"
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+              />
+            </label>
+            <label className="block text-sm font-medium">
+              Senha
+              <input
+                className="mt-1 w-full rounded-md border p-2"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+            {error && (
+              <p className="text-sm text-red-700" role="alert">
+                {error}
+              </p>
+            )}
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? "Entrando..." : "Entrar"}
             </Button>

@@ -12,4 +12,7 @@ test("botão de login envia o formulário e preserva o estado de processamento",
   assert.match(source, /<Button type="submit"/);
   assert.match(source, /disabled=\{loading\}/);
   assert.match(source, /setError\(""\)/);
+  assert.match(source, /response\.status === 401/);
+  assert.match(source, /response\.status === 503/);
+  assert.match(source, /Não foi possível iniciar a sessão/);
 });
