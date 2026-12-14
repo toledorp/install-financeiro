@@ -59,6 +59,15 @@ Configure no Render, sem versionar valores:
 
 Não existe cadastro público nem credencial padrão. Se os segredos obrigatórios estiverem ausentes, a autenticação falha de forma segura e o sistema não deve ser liberado ao cliente.
 
+Para configurar a autenticação local sem alterar `.env.local`, execute no PowerShell 5.1:
+
+```powershell
+.\scripts\configure-auth.ps1
+npm run dev
+```
+
+O script solicita o usuário e a senha de forma segura, reutiliza `hashPassword`, configura somente a sessão atual do PowerShell e não imprime hashes ou segredos.
+
 ### Backup, restauração e rollback
 
 - Configure backups e retenção no MongoDB Atlas antes de gravar dados de produção; valide uma restauração em ambiente separado.
