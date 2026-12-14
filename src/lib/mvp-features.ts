@@ -25,5 +25,6 @@ export function featureDisabledResponse() {
 export function disabledFeatureForPath(pathname: string): MvpFeature | null {
   if (pathname === "/importacao-csv") return "importacao";
   if (pathname === "/conciliacao") return "conciliacao";
+  if (pathname === "/relatorios/bancos") return "demonstracao";
   return null;
 }
