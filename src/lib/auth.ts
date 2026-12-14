@@ -1,13 +1,10 @@
-import {
-  createHmac,
-  randomBytes,
-} from "node:crypto";
+import { randomBytes } from "node:crypto";
 import mongoose from "mongoose";
 import type { NextRequest } from "next/server";
 
 import AuthRateLimit from "@/models/AuthRateLimit";
 import AuthSession from "@/models/AuthSession";
-import { verifyPassword } from "@/lib/auth-crypto";
+import { hashAuthToken, verifyCsrfToken, verifyPassword } from "@/lib/auth-crypto";
 
 export const SESSION_COOKIE = "install_session";
 export const CSRF_COOKIE = "install_csrf";
@@ -71,7 +68,7 @@ function numberEnv(name: string, fallback: number, minimum: number) {
 }
 
 function hashKey(value: string) {
-  return createHmac("sha256", requiredSecret()).update(value).digest("hex");
+  return hashAuthToken(value, requiredSecret());
 }
 
 function clientKey(request: Request) {
@@ -182,7 +179,7 @@ export async function requireAuthenticated(request: Request | NextRequest) {
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       const csrfCookie = cookieValueByName(request, CSRF_COOKIE);
       const csrfHeader = request.headers.get("x-csrf-token");
-      if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader || hashKey(csrfHeader) !== session.csrfTokenHash) {
+      if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader || !verifyCsrfToken(csrfHeader, session.csrfTokenHash, requiredSecret())) {
         return Response.json({ success: false, error: "Requisição inválida" }, { status: 403 });
       }
     }

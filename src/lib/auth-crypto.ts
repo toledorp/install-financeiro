@@ -1,4 +1,14 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+
+export function hashAuthToken(value: string, secret: string) {
+  return createHmac("sha256", secret).update(value).digest("hex");
+}
+
+export function verifyCsrfToken(token: string, expectedHash: string, secret: string) {
+  const actual = Buffer.from(hashAuthToken(token, secret), "hex");
+  const expected = Buffer.from(expectedHash, "hex");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
 
 export function hashPassword(password: string, salt = randomBytes(16)) {
   const derived = scryptSync(password, salt, 64, { N: 16_384, r: 8, p: 1 });
