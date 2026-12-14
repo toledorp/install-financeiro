@@ -4,7 +4,18 @@ import type { NextRequest } from "next/server";
 
 import AuthRateLimit from "@/models/AuthRateLimit";
 import AuthSession from "@/models/AuthSession";
-import { hashAuthToken, verifyCsrfToken, verifyPassword } from "@/lib/auth-crypto";
+import {
+  hashAuthToken,
+  verifyCsrfToken,
+  verifyPassword,
+} from "@/lib/auth-crypto";
+import {
+  clearFailedLogins,
+  isRateLimited,
+  recordFailedLogin,
+  type RateLimitRecord,
+  type RateLimitStore,
+} from "@/lib/auth-rate-limit";
 
 export const SESSION_COOKIE = "install_session";
 export const CSRF_COOKIE = "install_csrf";
@@ -13,12 +24,6 @@ const DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
 const DEFAULT_RATE_LIMIT_MAX_ATTEMPTS = 5;
 
 type AuthUser = { username: string; passwordHash: string };
-type RateLimitRecord = {
-  keyHash: string;
-  windowStartedAt: Date;
-  attempts: number;
-  blockedUntil?: Date | null;
-};
 type SessionRecord = {
   tokenHash: string;
   csrfTokenHash: string;
@@ -27,7 +32,8 @@ type SessionRecord = {
   revokedAt?: Date | null;
 };
 
-const RateLimitModel = AuthRateLimit as unknown as mongoose.Model<RateLimitRecord>;
+const RateLimitModel =
+  AuthRateLimit as unknown as mongoose.Model<RateLimitRecord> & RateLimitStore;
 const SessionModel = AuthSession as unknown as mongoose.Model<SessionRecord>;
 
 export class AuthConfigurationError extends Error {}
@@ -44,18 +50,18 @@ function requiredSecret() {
 
 function configuredUsers(): AuthUser[] {
   const raw = process.env.MVP_AUTH_USERS?.trim();
-  if (!raw) throw new AuthConfigurationError("Usuários autorizados não configurados.");
+  if (!raw)
+    throw new AuthConfigurationError("Usuários autorizados não configurados.");
   try {
     const users = JSON.parse(raw) as unknown;
     if (!Array.isArray(users) || users.length === 0) throw new Error();
-    return users.filter(
-      (user): user is AuthUser =>
-        Boolean(
-          user &&
-            typeof user === "object" &&
-            typeof (user as AuthUser).username === "string" &&
-            typeof (user as AuthUser).passwordHash === "string",
-        ),
+    return users.filter((user): user is AuthUser =>
+      Boolean(
+        user &&
+        typeof user === "object" &&
+        typeof (user as AuthUser).username === "string" &&
+        typeof (user as AuthUser).passwordHash === "string",
+      ),
     );
   } catch {
     throw new AuthConfigurationError("Usuários autorizados inválidos.");
@@ -64,7 +70,9 @@ function configuredUsers(): AuthUser[] {
 
 function numberEnv(name: string, fallback: number, minimum: number) {
   const value = Number(process.env[name]);
-  return Number.isFinite(value) && value >= minimum ? Math.floor(value) : fallback;
+  return Number.isFinite(value) && value >= minimum
+    ? Math.floor(value)
+    : fallback;
 }
 
 function hashKey(value: string) {
@@ -72,72 +80,66 @@ function hashKey(value: string) {
 }
 
 function clientKey(request: Request) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = request.headers
+    .get("x-forwarded-for")
+    ?.split(",")[0]
+    ?.trim();
   return forwarded || request.headers.get("x-real-ip") || "unknown-client";
 }
 
-async function isRateLimited(request: Request) {
-  const now = new Date();
-  const keyHash = hashKey(clientKey(request));
-  const record = await RateLimitModel.findOne({ keyHash }).lean();
-  if (!record) return false;
-  return Boolean(record.blockedUntil && record.blockedUntil > now);
+function rateLimitWindow() {
+  const windowMs =
+    numberEnv(
+      "MVP_AUTH_RATE_LIMIT_WINDOW_SECONDS",
+      DEFAULT_RATE_LIMIT_WINDOW_SECONDS,
+      60,
+    ) * 1000;
+  return {
+    windowMs,
+    maxAttempts: numberEnv(
+      "MVP_AUTH_RATE_LIMIT_MAX_ATTEMPTS",
+      DEFAULT_RATE_LIMIT_MAX_ATTEMPTS,
+      1,
+    ),
+  };
 }
 
-async function recordFailedLogin(request: Request) {
-  const now = new Date();
-  const windowMs = numberEnv(
-    "MVP_AUTH_RATE_LIMIT_WINDOW_SECONDS",
-    DEFAULT_RATE_LIMIT_WINDOW_SECONDS,
-    60,
-  ) * 1000;
-  const maxAttempts = numberEnv(
-    "MVP_AUTH_RATE_LIMIT_MAX_ATTEMPTS",
-    DEFAULT_RATE_LIMIT_MAX_ATTEMPTS,
-    1,
-  );
-  const keyHash = hashKey(clientKey(request));
-  const current = await RateLimitModel.findOne({ keyHash }).lean();
-  const inWindow =
-    current && now.getTime() - new Date(current.windowStartedAt).getTime() < windowMs;
-  const attempts = inWindow ? current.attempts + 1 : 1;
-  await RateLimitModel.findOneAndUpdate(
-    { keyHash },
-    {
-      $set: {
-        windowStartedAt: inWindow ? current.windowStartedAt : now,
-        attempts,
-        blockedUntil:
-          attempts >= maxAttempts ? new Date(now.getTime() + windowMs) : null,
-      },
-      $setOnInsert: { keyHash },
-    },
-    { upsert: true },
-  );
-}
-
-async function clearFailedLogins(request: Request) {
-  await RateLimitModel.deleteOne({ keyHash: hashKey(clientKey(request)) });
-}
-
-export async function authenticate(request: Request, username: string, password: string) {
+export async function authenticate(
+  request: Request,
+  username: string,
+  password: string,
+) {
   requiredSecret();
-  if (await isRateLimited(request)) return null;
-  const user = configuredUsers().find((candidate) => candidate.username === username);
+  const keyHash = hashKey(clientKey(request));
+  const { windowMs, maxAttempts } = rateLimitWindow();
+  if (await isRateLimited(RateLimitModel, keyHash, new Date(), windowMs))
+    return null;
+  const user = configuredUsers().find(
+    (candidate) => candidate.username === username,
+  );
   const valid = Boolean(user && verifyPassword(password, user.passwordHash));
   if (!valid) {
-    await recordFailedLogin(request);
+    await recordFailedLogin(RateLimitModel, keyHash, windowMs, maxAttempts);
     return null;
   }
-  await clearFailedLogins(request);
+  await clearFailedLogins(RateLimitModel, keyHash);
   const token = randomBytes(32).toString("base64url");
   const csrfToken = randomBytes(32).toString("base64url");
   const expiresAt = new Date(
     Date.now() +
-      numberEnv("MVP_AUTH_SESSION_TTL_SECONDS", DEFAULT_SESSION_TTL_SECONDS, 300) *
+      numberEnv(
+        "MVP_AUTH_SESSION_TTL_SECONDS",
+        DEFAULT_SESSION_TTL_SECONDS,
+        300,
+      ) *
         1000,
   );
-  await SessionModel.create({ tokenHash: hashKey(token), csrfTokenHash: hashKey(csrfToken), username, expiresAt });
+  await SessionModel.create({
+    tokenHash: hashKey(token),
+    csrfTokenHash: hashKey(csrfToken),
+    username,
+    expiresAt,
+  });
   return { token, csrfToken, username, expiresAt };
 }
 
@@ -175,27 +177,52 @@ export async function getAuthenticatedUser(request: Request | NextRequest) {
 export async function requireAuthenticated(request: Request | NextRequest) {
   try {
     const session = await getSession(request);
-    if (!session) return Response.json({ success: false, error: "Não autenticado" }, { status: 401 });
+    if (!session)
+      return Response.json(
+        { success: false, error: "Não autenticado" },
+        { status: 401 },
+      );
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       const csrfCookie = cookieValueByName(request, CSRF_COOKIE);
       const csrfHeader = request.headers.get("x-csrf-token");
-      if (!csrfCookie || !csrfHeader || csrfCookie !== csrfHeader || !verifyCsrfToken(csrfHeader, session.csrfTokenHash, requiredSecret())) {
-        return Response.json({ success: false, error: "Requisição inválida" }, { status: 403 });
+      if (
+        !csrfCookie ||
+        !csrfHeader ||
+        csrfCookie !== csrfHeader ||
+        !verifyCsrfToken(csrfHeader, session.csrfTokenHash, requiredSecret())
+      ) {
+        return Response.json(
+          { success: false, error: "Requisição inválida" },
+          { status: 403 },
+        );
       }
     }
     return null;
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
-      return Response.json({ success: false, error: "Autenticação indisponível" }, { status: 503 });
+      return Response.json(
+        { success: false, error: "Autenticação indisponível" },
+        { status: 503 },
+      );
     }
-    return Response.json({ success: false, error: "Não foi possível validar a sessão" }, { status: 503 });
+    return Response.json(
+      { success: false, error: "Não foi possível validar a sessão" },
+      { status: 503 },
+    );
   }
-  return Response.json({ success: false, error: "Não autenticado" }, { status: 401 });
+  return Response.json(
+    { success: false, error: "Não autenticado" },
+    { status: 401 },
+  );
 }
 
 export async function revokeSession(request: Request | NextRequest) {
   const token = cookieValue(request);
-  if (token) await SessionModel.updateOne({ tokenHash: hashKey(token) }, { $set: { revokedAt: new Date() } });
+  if (token)
+    await SessionModel.updateOne(
+      { tokenHash: hashKey(token) },
+      { $set: { revokedAt: new Date() } },
+    );
 }
 
 export function sessionCookie(token: string, expiresAt: Date) {
