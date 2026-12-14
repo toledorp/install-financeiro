@@ -45,7 +45,9 @@ export default function LoginPage() {
             <label className="block text-sm font-medium">Usuário<input className="mt-1 w-full rounded-md border p-2" autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} required /></label>
             <label className="block text-sm font-medium">Senha<input className="mt-1 w-full rounded-md border p-2" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
             {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
-            <Button className="w-full" disabled={loading}>{loading ? "Entrando..." : "Entrar"}</Button>
+            <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? "Entrando..." : "Entrar"}
+            </Button>
           </form>
         </CardContent>
       </Card>
