@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { parseMoneyInput } from "@/lib/money";
+import { dateToCivilDate, isValidCivilDate } from "@/lib/financial-date";
 import { apiFetch } from "@/lib/api";
 
 type Transaction = {
@@ -36,6 +37,8 @@ type Transaction = {
   planoContas?: string | null;
   formaPagamento?: string | null;
   observacoes?: string | null;
+  dataVencimento?: string | null;
+  dataPagamento?: string | null;
   bankAccountId?: string | null;
   bankAccountDestinoId?: string | null;
 };
@@ -77,6 +80,14 @@ function Editor({
   const submitting = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const request = useRef<AbortController | null>(null);
+  const dateValue = (value: string | null | undefined) => {
+    if (!value) return "";
+    try {
+      return dateToCivilDate(value);
+    } catch {
+      return "";
+    }
+  };
 
   useEffect(
     () => () => {
@@ -122,6 +133,21 @@ function Editor({
     }
     const optionalValue = (name: string) =>
       String(data.get(name) ?? "").trim() || null;
+    const dataVencimento = optionalValue("dataVencimento");
+    const dataPagamento = optionalValue("dataPagamento");
+    if (
+      (dataVencimento && !isValidCivilDate(dataVencimento)) ||
+      (dataPagamento && !isValidCivilDate(dataPagamento))
+    ) {
+      setErrorMessage("Informe datas financeiras válidas.");
+      setState("error");
+      return;
+    }
+    if (status === "Pago" && !dataPagamento) {
+      setErrorMessage("Informe a data de pagamento ou recebimento para lançamentos pagos.");
+      setState("error");
+      return;
+    }
     submitting.current = true;
     setState("loading");
     setErrorMessage("");
@@ -145,6 +171,8 @@ function Editor({
             centroCusto: optionalValue("centroCusto"),
             planoContas: optionalValue("planoContas"),
             formaPagamento: optionalValue("formaPagamento"),
+            dataVencimento,
+            dataPagamento,
             observacoes: optionalValue("observacoes"),
             bankAccountId: bankAccountId || null,
             bankAccountDestinoId: bankAccountDestinoId || null,
@@ -335,6 +363,23 @@ function Editor({
               maxLength={name === "descricao" ? 500 : undefined}
               className={inputClass}
               placeholder={placeholder}
+            />
+          </div>
+        ))}
+        {[
+          ["dataVencimento", "Data de vencimento"],
+          ["dataPagamento", tipo === "Receita" ? "Data de recebimento" : "Data de pagamento"],
+        ].map(([name, label]) => (
+          <div key={name} className="space-y-2">
+            <label htmlFor={name} className="text-[13px] font-medium text-[#52675b]">
+              {label}
+            </label>
+            <Input
+              id={name}
+              name={name}
+              type="date"
+              defaultValue={dateValue(initial?.[name as "dataVencimento" | "dataPagamento"])}
+              className={inputClass}
             />
           </div>
         ))}
