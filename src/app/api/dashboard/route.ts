@@ -1,4 +1,5 @@
 import Transaction from "@/models/Transaction";
+import BankAccount from "@/models/BankAccount";
 import { fromCents } from "@/lib/money";
 import { requireAuthenticated } from "@/lib/auth";
 
@@ -9,6 +10,12 @@ type DashboardTotals = {
   receitasCentavos: number;
   despesasCentavos: number;
   abertoCentavos: number;
+  receitasRecebidasCentavos: number;
+  despesasPagasCentavos: number;
+  contasReceberCentavos: number;
+  contasPagarCentavos: number;
+  recebimentosVencidosCentavos: number;
+  pagamentosVencidosCentavos: number;
   totalLancamentos: number;
   inconsistentes: number;
 };
@@ -52,6 +59,60 @@ export async function GET(request: Request) {
               ],
             },
           },
+          receitasRecebidasCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }, { $eq: ["$status", "Pago"] }] },
+                { $round: [centsValue, 0] },
+                0,
+              ],
+            },
+          },
+          despesasPagasCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }, { $eq: ["$status", "Pago"] }] },
+                { $round: [centsValue, 0] },
+                0,
+              ],
+            },
+          },
+          contasReceberCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }, { $in: ["$status", ["Aberto", "Vencido"]] }] },
+                { $round: [centsValue, 0] },
+                0,
+              ],
+            },
+          },
+          contasPagarCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }, { $in: ["$status", ["Aberto", "Vencido"]] }] },
+                { $round: [centsValue, 0] },
+                0,
+              ],
+            },
+          },
+          recebimentosVencidosCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }, { $eq: ["$status", "Vencido"] }] },
+                { $round: [centsValue, 0] },
+                0,
+              ],
+            },
+          },
+          pagamentosVencidosCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }, { $eq: ["$status", "Vencido"] }] },
+                { $round: [centsValue, 0] },
+                0,
+              ],
+            },
+          },
           abertoCentavos: {
             $sum: {
               $cond: [
@@ -69,13 +130,45 @@ export async function GET(request: Request) {
 
     const receitas = fromCents(totals?.receitasCentavos ?? 0);
     const despesas = fromCents(totals?.despesasCentavos ?? 0);
+    const receitasRecebidas = fromCents(totals?.receitasRecebidasCentavos ?? 0);
+    const despesasPagas = fromCents(totals?.despesasPagasCentavos ?? 0);
+    const contasReceber = fromCents(totals?.contasReceberCentavos ?? 0);
+    const contasPagar = fromCents(totals?.contasPagarCentavos ?? 0);
+    const recebimentosVencidos = fromCents(totals?.recebimentosVencidosCentavos ?? 0);
+    const pagamentosVencidos = fromCents(totals?.pagamentosVencidosCentavos ?? 0);
+    const [bankBalance] = await BankAccount.aggregate<{ saldoInicialCentavos: number }>([
+      {
+        $group: {
+          _id: null,
+          saldoInicialCentavos: {
+            $sum: {
+              $round: [{ $multiply: [{ $convert: { input: "$saldoInicial", to: "double", onError: 0, onNull: 0 } }, 100] }, 0],
+            },
+          },
+        },
+      },
+    ]);
+    const saldoBancarioRealizado = fromCents(
+      (bankBalance?.saldoInicialCentavos ?? 0) +
+        (totals?.receitasRecebidasCentavos ?? 0) -
+        (totals?.despesasPagasCentavos ?? 0),
+    );
 
     return Response.json({
       success: true,
       data: {
         receitas,
         despesas,
-        saldo: receitas - despesas,
+        saldo: receitasRecebidas - despesasPagas,
+        receitasRecebidas,
+        despesasPagas,
+        contasReceber,
+        contasPagar,
+        recebimentosVencidos,
+        pagamentosVencidos,
+        resultadoRealizado: receitasRecebidas - despesasPagas,
+        saldoPrevisto: receitas - despesas,
+        saldoBancarioRealizado,
         aberto: fromCents(totals?.abertoCentavos ?? 0),
         totalLancamentos: totals?.totalLancamentos ?? 0,
         inconsistentes: totals?.inconsistentes ?? 0,

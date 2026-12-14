@@ -51,6 +51,15 @@ interface DashboardData {
   despesas: number;
   saldo: number;
   aberto: number;
+  receitasRecebidas: number;
+  despesasPagas: number;
+  contasReceber: number;
+  contasPagar: number;
+  recebimentosVencidos: number;
+  pagamentosVencidos: number;
+  resultadoRealizado: number;
+  saldoPrevisto: number;
+  saldoBancarioRealizado: number;
   totalLancamentos: number;
   inconsistentes: number;
 }
@@ -92,28 +101,28 @@ const metrics: {
 }[] = [
   {
     label: "Receitas",
-    key: "receitas",
+    key: "receitasRecebidas",
     detail: "Total de receitas",
     icon: ArrowDownLeft,
     iconClass: "bg-[#e6f4ee] text-[#26815f]",
   },
   {
     label: "Despesas",
-    key: "despesas",
+    key: "despesasPagas",
     detail: "Total de despesas",
     icon: ArrowUpRight,
     iconClass: "bg-[#fceee9] text-[#c66b4e]",
   },
   {
     label: "Resultado",
-    key: "saldo",
+    key: "resultadoRealizado",
     detail: "Receitas menos despesas",
     icon: CircleDollarSign,
     iconClass: "bg-[#e8f1f0] text-[#357f78]",
   },
   {
     label: "Em aberto",
-    key: "aberto",
+    key: "contasReceber",
     detail: "Total de lançamentos em aberto",
     icon: WalletCards,
     iconClass: "bg-[#fbf2df] text-[#b6812c]",
@@ -124,6 +133,20 @@ const metrics: {
     detail: "Todos os lançamentos",
     icon: ReceiptText,
     iconClass: "bg-[#eaf0f6] text-[#557895]",
+  },
+  {
+    label: "A pagar",
+    key: "contasPagar",
+    detail: "Despesas em aberto ou vencidas",
+    icon: WalletCards,
+    iconClass: "bg-[#fbf2df] text-[#b6812c]",
+  },
+  {
+    label: "Saldo previsto",
+    key: "saldoPrevisto",
+    detail: "Receitas menos despesas previstas",
+    icon: CircleDollarSign,
+    iconClass: "bg-[#e8f1f0] text-[#357f78]",
   },
 ];
 type DashboardTransaction = {
@@ -434,6 +457,53 @@ export default function Home() {
         ),
         totalLancamentos: visibleTransactions.length,
         inconsistentes: 0,
+        receitasRecebidas: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Receita" && item.status === "Pago")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        despesasPagas: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Despesa" && item.status === "Pago")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        contasReceber: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Receita" && ["Aberto", "Vencido"].includes(item.status || ""))
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        contasPagar: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Despesa" && ["Aberto", "Vencido"].includes(item.status || ""))
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        recebimentosVencidos: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Receita" && item.status === "Vencido")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        pagamentosVencidos: fromCents(
+          sumCents(
+            visibleTransactions
+              .filter((item) => item.tipo === "Despesa" && item.status === "Vencido")
+              .map((item) => toCents(item.valor)),
+          ),
+        ),
+        resultadoRealizado: fromCents(
+          subtractDashboardCents(visibleTransactions.filter((item) => item.status === "Pago")),
+        ),
+        saldoPrevisto: fromCents(subtractDashboardCents(visibleTransactions)),
+        saldoBancarioRealizado: state.data.saldoBancarioRealizado,
       },
     };
   }, [endDate, selectedBankId, startDate, state, visibleTransactions]);
