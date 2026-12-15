@@ -6,7 +6,7 @@ Atualizado em: 15/12/2026
 
 - Branch: `release/mvp-v0.1.0`.
 - Última atualização de código: `08a580d` — `fix(mvp): stabilize sessions and dashboard indicators`.
-- Diretório de trabalho: alterações documentais pendentes neste checkpoint.
+- Diretório de trabalho: alterações de homologação pendentes neste checkpoint.
 - Arquitetura: Next.js único no Render, MongoDB Atlas e comunicação same-origin.
 - Banco de homologação: `install_financeiro_dev`.
 - Servidor local homologado pelo responsável na porta 3000.
@@ -48,12 +48,15 @@ Atualizado em: 15/12/2026
 - HOM-10: o saldo consolidado exibe indisponibilidade (`—`) durante falha de carregamento, em vez de apresentar zero como valor confirmado.
 - HOM-01: o formulário mantém o ObjectId como valor enviado e exibe banco, nome e número como rótulo amigável da conta.
 - Suíte após as correções: 74 testes aprovados; lint, typecheck e build aprovados.
+- Ajustes finais de interface e segurança implementados: seletor amigável, logout pelo menu, datas civis sem deslocamento e fluxo financeiro rotulado pelas datas financeiras.
+- Suíte após os ajustes finais: 78 testes aprovados; lint, typecheck, build e `git diff --check` aprovados.
 - Documentação de release, recuperação, rollback e PR preparada em `docs/MVP-RELEASE.md` e `docs/PR-MVP.md`.
 
 ## BLOQUEADO
 
 - Nenhum bloqueador de autenticação conhecido.
 - Testes que exigem a sessão do responsável devem continuar sendo executados no terminal/navegador do responsável.
+- A revogação real da sessão e o logout ainda precisam de confirmação manual com a sessão autenticada do responsável.
 
 ## PENDENTE
 
@@ -61,6 +64,7 @@ Atualizado em: 15/12/2026
 2. Confirmar logout, revogação e rejeição posterior da sessão.
 3. Finalizar configuração independente de produção no Render.
 4. Executar validação de restauração de backup em ambiente isolado.
+5. Homologar manualmente o logout pelo menu Administrador e confirmar rejeição da sessão revogada.
 
 ## Critério de aceite
 
