@@ -1,12 +1,12 @@
 # INSTALL Central Financeira — Status do MVP
 
-Atualizado em: 14/12/2026
+Atualizado em: 15/12/2026
 
 ## Estado atual
 
 - Branch: `release/mvp-v0.1.0`.
-- Último commit: `bab39f7` — `docs(mvp): prepare release and recovery procedures`.
-- Diretório de trabalho: limpo.
+- Última atualização de código: `08a580d` — `fix(mvp): stabilize sessions and dashboard indicators`.
+- Diretório de trabalho: alterações documentais pendentes neste checkpoint.
 - Arquitetura: Next.js único no Render, MongoDB Atlas e comunicação same-origin.
 - Banco de homologação: `install_financeiro_dev`.
 - Servidor local homologado pelo responsável na porta 3000.
@@ -41,6 +41,13 @@ Atualizado em: 14/12/2026
 - Dashboard carregado normalmente.
 - Sessão registrada em `authsessions`.
 - MongoDB de desenvolvimento operacional.
+- HOM-08/HOM-09: validação de sessão agora inicializa a conexão Mongoose compartilhada antes da consulta, reduzindo 503 após reinício e preservando sessões válidas.
+- HOM-02: saldo das contas bancárias considera somente receitas e despesas com status `Pago`; pendências permanecem no saldo previsto.
+- HOM-03/HOM-04/HOM-07: indicadores do dashboard foram rotulados conforme seus cálculos e passaram a exibir recebimentos e pagamentos vencidos separadamente.
+- HOM-06: filtros, fluxo mensal e data exibida para os lançamentos usam a data financeira; `createdAt` não é usado como substituto silencioso.
+- HOM-10: o saldo consolidado exibe indisponibilidade (`—`) durante falha de carregamento, em vez de apresentar zero como valor confirmado.
+- HOM-01: o formulário mantém o ObjectId como valor enviado e exibe banco, nome e número como rótulo amigável da conta.
+- Suíte após as correções: 74 testes aprovados; lint, typecheck e build aprovados.
 - Documentação de release, recuperação, rollback e PR preparada em `docs/MVP-RELEASE.md` e `docs/PR-MVP.md`.
 
 ## BLOQUEADO
