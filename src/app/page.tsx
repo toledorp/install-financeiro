@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownLeft,
@@ -8,6 +9,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Bell,
+  LogOut,
   BookOpen,
   CalendarDays,
   ChevronDown,
@@ -28,7 +30,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 import { fromCents, sumCents, subtractCents, toCents } from "@/lib/money";
-import { dateToCivilDate, isCivilDateInRange } from "@/lib/financial-date";
+import {
+  dateToCivilDate,
+  formatCivilDate,
+  isCivilDateInRange,
+} from "@/lib/financial-date";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Sheet,
   SheetContent,
@@ -200,7 +212,13 @@ function Brand() {
   );
 }
 
-function SidebarContent() {
+function SidebarContent({
+  onLogout,
+  loggingOut,
+}: {
+  onLogout: () => void;
+  loggingOut: boolean;
+}) {
   return (
     <div className="flex h-full flex-col overflow-y-auto bg-white py-6">
       <Brand />
@@ -296,6 +314,15 @@ function SidebarContent() {
         >
           <Settings2 className="size-[17px]" strokeWidth={1.7} /> Configurações
         </button>
+        <button
+          type="button"
+          onClick={onLogout}
+          disabled={loggingOut}
+          className="mt-1 flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f] disabled:cursor-wait disabled:opacity-60"
+        >
+          <LogOut className="size-[17px]" strokeWidth={1.7} />
+          {loggingOut ? "Saindo..." : "Sair"}
+        </button>
       </div>
       <div className="mt-auto px-5 pt-10">
         <div className="flex items-center gap-3 border-t border-[#edf0ee] pt-5">
@@ -350,6 +377,7 @@ function MetricCard({
 }
 
 export default function Home() {
+  const router = useRouter();
   const [state, setState] = useState<DashboardState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [transactions, setTransactions] = useState<DashboardTransaction[]>([]);
@@ -357,6 +385,25 @@ export default function Home() {
   const [selectedBankId, setSelectedBankId] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+    setLogoutError(null);
+    try {
+      const response = await apiFetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Não foi possível sair agora.");
+      router.replace("/login");
+      router.refresh();
+    } catch (error) {
+      setLogoutError(
+        error instanceof Error ? error.message : "Não foi possível sair agora.",
+      );
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -546,7 +593,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[240px] border-r border-[#e9eeeb] lg:block">
-        <SidebarContent />
+        <SidebarContent onLogout={handleLogout} loggingOut={loggingOut} />
       </aside>
       <div className="lg:pl-[240px]">
         <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-[#e9eeeb] bg-white px-4 sm:px-7 lg:px-9">
@@ -566,7 +613,10 @@ export default function Home() {
               </SheetTrigger>
               <SheetContent side="left" className="w-[260px] gap-0 p-0">
                 <SheetTitle className="sr-only">Menu principal</SheetTitle>
-                <SidebarContent />
+                <SidebarContent
+                  onLogout={handleLogout}
+                  loggingOut={loggingOut}
+                />
               </SheetContent>
             </Sheet>
             <div className="text-sm font-semibold text-[#30443a]">
@@ -587,20 +637,35 @@ export default function Home() {
               <Bell className="size-[19px]" />
             </Button>
             <div className="h-7 w-px bg-[#edf0ee]" />
-            <div className="flex items-center gap-2.5">
-              <div className="flex size-9 items-center justify-center rounded-full bg-[#dcece4] text-xs font-semibold text-[#36765d]">
-                AD
-              </div>
-              <div className="hidden sm:block">
-                <p className="text-xs font-semibold text-[#33463c]">
-                  Administrador
-                </p>
-                <p className="mt-0.5 text-[11px] text-[#98a49d]">
-                  Conta principal
-                </p>
-              </div>
-              <ChevronDown className="hidden size-4 text-[#a4aea8] sm:block" />
-            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    className="h-10 gap-2.5 px-2"
+                    aria-label="Menu Administrador"
+                  />
+                }
+              >
+                <div className="flex size-9 items-center justify-center rounded-full bg-[#dcece4] text-xs font-semibold text-[#36765d]">
+                  AD
+                </div>
+                <div className="hidden text-left sm:block">
+                  <p className="text-xs font-semibold text-[#33463c]">
+                    Administrador
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#98a49d]">
+                    Conta principal
+                  </p>
+                </div>
+                <ChevronDown className="size-4 text-[#a4aea8]" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem onClick={handleLogout} disabled={loggingOut}>
+                  <LogOut /> {loggingOut ? "Saindo..." : "Sair"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </header>
         <main className="mx-auto max-w-[1600px] px-4 py-7 sm:px-7 lg:px-9 lg:py-9">
@@ -663,6 +728,11 @@ export default function Home() {
                 <RefreshCw /> Tentar novamente
               </Button>
             </div>
+          )}
+          {logoutError && (
+            <p role="alert" className="mt-2 text-sm text-[#a85343]">
+              {logoutError}
+            </p>
           )}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <label className="flex items-center gap-2 text-xs font-medium text-[#718078]">
@@ -736,8 +806,9 @@ export default function Home() {
           </section>
           <p className="mt-3 text-xs text-[#718078]">
             Receitas, despesas e resultado consideram apenas lançamentos desses
-            tipos. Transferências, empréstimos e investimentos entram na
-            contagem total e, quando em aberto, no valor em aberto.
+            O resultado realizado considera apenas pagamentos e recebimentos
+            confirmados. O saldo previsto inclui pendências por vencer ou
+            vencidas; transferências não são receitas ou despesas externas.
           </p>
           {state.status === "success" && (
             <DashboardDetails transactions={visibleTransactions} />
@@ -761,11 +832,9 @@ function DashboardDetails({
       const financialDate =
         item.status === "Pago" ? item.dataPagamento : item.dataVencimento;
       if (!financialDate) return false;
-      const created = new Date(financialDate);
-      return (
-        created.getFullYear() === date.getFullYear() &&
-        created.getMonth() === date.getMonth()
-      );
+      const civilDate = dateToCivilDate(financialDate);
+      const [year, month] = civilDate.split("-").map(Number);
+      return year === date.getFullYear() && month === date.getMonth() + 1;
     });
     return {
       label: date.toLocaleDateString("pt-BR", {
@@ -794,7 +863,8 @@ function DashboardDetails({
         <section className="rounded-lg border border-[#e7ece9] bg-white p-6">
           <h2 className="text-[15px] font-semibold">Fluxo financeiro</h2>
           <p className="mt-1 text-xs text-[#718078]">
-            Receitas e despesas por mês de criação, últimos 6 meses
+            Fluxo por data de pagamento/recebimento ou vencimento, últimos 6
+            meses
           </p>
           <div className="mt-5 overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -870,7 +940,7 @@ function DashboardDetails({
               <thead className="bg-[#fafbfa] text-xs text-[#718078]">
                 <tr>
                   <th className="p-4">Descrição</th>
-                  <th>Data de criação</th>
+                  <th>Data financeira</th>
                   <th>Status</th>
                   <th className="p-4 text-right">Valor</th>
                 </tr>
@@ -890,11 +960,11 @@ function DashboardDetails({
                           ? item.dataPagamento
                           : item.dataVencimento
                       )
-                        ? new Date(
+                        ? formatCivilDate(
                             item.status === "Pago"
                               ? item.dataPagamento!
                               : item.dataVencimento!,
-                          ).toLocaleDateString("pt-BR")
+                          )
                         : "?"}
                     </td>
                     <td>{item.status || "?"}</td>

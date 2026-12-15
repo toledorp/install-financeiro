@@ -73,6 +73,9 @@ function Editor({
     String(initial?.bankAccountDestinoId ?? ""),
   );
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
+  const selectedAccount = accounts.find(
+    (account) => account._id === bankAccountId,
+  );
   const [state, setState] = useState<"idle" | "loading" | "error" | "success">(
     "idle",
   );
@@ -144,7 +147,9 @@ function Editor({
       return;
     }
     if (status === "Pago" && !dataPagamento) {
-      setErrorMessage("Informe a data de pagamento ou recebimento para lançamentos pagos.");
+      setErrorMessage(
+        "Informe a data de pagamento ou recebimento para lançamentos pagos.",
+      );
       setState("error");
       return;
     }
@@ -278,7 +283,11 @@ function Editor({
               id="bankAccountId"
               className={`${inputClass} w-full`}
             >
-              <SelectValue placeholder="Selecione a conta bancária" />
+              <span className="flex-1 truncate text-left">
+                {selectedAccount
+                  ? `${selectedAccount.banco} · ${selectedAccount.nome} · ${selectedAccount.numero}`
+                  : "Selecione a conta bancária"}
+              </span>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__empty">Não informado</SelectItem>
@@ -368,17 +377,25 @@ function Editor({
         ))}
         {[
           ["dataVencimento", "Data de vencimento"],
-          ["dataPagamento", tipo === "Receita" ? "Data de recebimento" : "Data de pagamento"],
+          [
+            "dataPagamento",
+            tipo === "Receita" ? "Data de recebimento" : "Data de pagamento",
+          ],
         ].map(([name, label]) => (
           <div key={name} className="space-y-2">
-            <label htmlFor={name} className="text-[13px] font-medium text-[#52675b]">
+            <label
+              htmlFor={name}
+              className="text-[13px] font-medium text-[#52675b]"
+            >
               {label}
             </label>
             <Input
               id={name}
               name={name}
               type="date"
-              defaultValue={dateValue(initial?.[name as "dataVencimento" | "dataPagamento"])}
+              defaultValue={dateValue(
+                initial?.[name as "dataVencimento" | "dataPagamento"],
+              )}
               className={inputClass}
             />
           </div>

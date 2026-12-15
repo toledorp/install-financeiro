@@ -35,3 +35,14 @@ test("usa intervalo inclusivo e comparação independente do fuso local", () => 
   );
   assert.equal(civilDateDistanceInDays("2026-12-01", "2026-12-04"), 3);
 });
+
+test("mantém a data civil nos fusos homologados", () => {
+  const originalTz = process.env.TZ;
+  for (const timeZone of ["UTC", "America/Sao_Paulo"]) {
+    process.env.TZ = timeZone;
+    assert.equal(formatCivilDate("2026-12-15"), "15/12/2026");
+    assert.equal(formatCivilDate("2026-12-30"), "30/12/2026");
+  }
+  if (originalTz === undefined) delete process.env.TZ;
+  else process.env.TZ = originalTz;
+});

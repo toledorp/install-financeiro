@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+
+function source(path: string) {
+  return readFileSync(resolve(process.cwd(), path), "utf8");
+}
+
+test("o seletor de conta exibe o rótulo amigável e envia o ID interno", () => {
+  const form = source("src/components/transaction-form.tsx");
+  assert.match(form, /const selectedAccount = accounts\.find/);
+  assert.match(form, /selectedAccount\.banco/);
+  assert.match(form, /value=\{account\._id\}/);
+});
+
+test("o menu do administrador executa logout pela API e redireciona", () => {
+  const page = source("src/app/page.tsx");
+  assert.match(page, /apiFetch\("\/api\/auth\/logout", \{ method: "POST" \}\)/);
+  assert.match(page, /router\.replace\("\/login"\)/);
+  assert.match(page, /DropdownMenuItem onClick=\{handleLogout\}/);
+});
+
+test("o dashboard identifica datas financeiras sem usar createdAt", () => {
+  const page = source("src/app/page.tsx");
+  assert.match(page, /<th>Data financeira<\/th>/);
+  assert.match(page, /formatCivilDate\(/);
+  assert.doesNotMatch(page, /Receitas e despesas por mês de criação/);
+});
