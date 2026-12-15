@@ -25,6 +25,7 @@ Atualizado em: 14/12/2026
 
 - Suíte automatizada: 72 testes aprovados.
 - Formato carregado pelo Next.js: um usuário em array JSON, hash com três partes `scrypt` e segredo com comprimento válido.
+- Ciclo isolado de autenticação aprovado: geração → hash → JSON → persistência → carregamento pelo `@next/env` → verificação.
 - `MONGODB_DB` carregado como `install_financeiro_dev`.
 - `git diff --check`: aprovado.
 - Build, lint e typecheck foram executados durante a implementação; revisar novamente antes do release remoto se houver novas alterações.
@@ -37,7 +38,7 @@ Atualizado em: 14/12/2026
 ## BLOQUEADO
 
 - Homologação HTTP completa contra MongoDB Atlas a partir do ambiente do agente: timeout em `database-connection`.
-- Não há evidência de falha de formato de credencial após a correção; a próxima validação deve ser executada no PowerShell do usuário, com DNS e acesso ao Atlas já confirmados.
+- Não há evidência de falha de formato de credencial após a correção; o HTTP 401 restante deve ser validado com a senha correspondente ao usuário persistido.
 
 ## PENDENTE
 
