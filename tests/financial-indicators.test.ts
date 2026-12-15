@@ -21,3 +21,19 @@ test("separa realizado, previsto e vencido sem dupla contagem", () => {
     saldoPrevisto: 970,
   });
 });
+
+test("calcula os indicadores do cenário de homologação do MVP", () => {
+  const result = calculateFinancialIndicators([
+    { tipo: "Receita", status: "Pago", valor: 1000 },
+    { tipo: "Despesa", status: "Pago", valor: 250 },
+    { tipo: "Receita", status: "Aberto", valor: 500 },
+    { tipo: "Despesa", status: "Aberto", valor: 200 },
+  ]);
+
+  assert.equal(result.receitasRecebidas, 1000);
+  assert.equal(result.despesasPagas, 250);
+  assert.equal(result.resultadoRealizado, 750);
+  assert.equal(result.contasReceber, 500);
+  assert.equal(result.contasPagar, 200);
+  assert.equal(result.saldoPrevisto, 1050);
+});

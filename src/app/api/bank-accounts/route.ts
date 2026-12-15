@@ -49,6 +49,7 @@ export async function GET(request: Request) {
     );
     for (const transaction of transactions) {
       if (!isCanonicalTransfer(transaction, transactions)) continue;
+      if (transaction.status !== "Pago") continue;
       const sourceId = transaction.bankAccountId
         ? String(transaction.bankAccountId)
         : "";

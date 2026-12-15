@@ -100,30 +100,30 @@ const metrics: {
   iconClass: string;
 }[] = [
   {
-    label: "Receitas",
+    label: "Receitas recebidas",
     key: "receitasRecebidas",
-    detail: "Total de receitas",
+    detail: "Lançamentos pagos",
     icon: ArrowDownLeft,
     iconClass: "bg-[#e6f4ee] text-[#26815f]",
   },
   {
-    label: "Despesas",
+    label: "Despesas pagas",
     key: "despesasPagas",
-    detail: "Total de despesas",
+    detail: "Lançamentos pagos",
     icon: ArrowUpRight,
     iconClass: "bg-[#fceee9] text-[#c66b4e]",
   },
   {
-    label: "Resultado",
+    label: "Resultado realizado",
     key: "resultadoRealizado",
-    detail: "Receitas menos despesas",
+    detail: "Receitas recebidas menos despesas pagas",
     icon: CircleDollarSign,
     iconClass: "bg-[#e8f1f0] text-[#357f78]",
   },
   {
-    label: "Em aberto",
+    label: "Contas a receber",
     key: "contasReceber",
-    detail: "Total de lançamentos em aberto",
+    detail: "Pendências abertas ou vencidas",
     icon: WalletCards,
     iconClass: "bg-[#fbf2df] text-[#b6812c]",
   },
@@ -135,9 +135,9 @@ const metrics: {
     iconClass: "bg-[#eaf0f6] text-[#557895]",
   },
   {
-    label: "A pagar",
+    label: "Contas a pagar",
     key: "contasPagar",
-    detail: "Despesas em aberto ou vencidas",
+    detail: "Pendências abertas ou vencidas",
     icon: WalletCards,
     iconClass: "bg-[#fbf2df] text-[#b6812c]",
   },
@@ -147,6 +147,20 @@ const metrics: {
     detail: "Receitas menos despesas previstas",
     icon: CircleDollarSign,
     iconClass: "bg-[#e8f1f0] text-[#357f78]",
+  },
+  {
+    label: "Recebimentos vencidos",
+    key: "recebimentosVencidos",
+    detail: "Contas a receber em atraso",
+    icon: ArrowDownLeft,
+    iconClass: "bg-[#fceee9] text-[#c66b4e]",
+  },
+  {
+    label: "Pagamentos vencidos",
+    key: "pagamentosVencidos",
+    detail: "Contas a pagar em atraso",
+    icon: ArrowUpRight,
+    iconClass: "bg-[#fceee9] text-[#c66b4e]",
   },
 ];
 type DashboardTransaction = {
@@ -415,7 +429,7 @@ export default function Home() {
         if (selectedBankId && item.bankAccountId !== selectedBankId)
           return false;
         const referenceDate =
-          item.dataPagamento || item.dataVencimento || item.createdAt;
+          item.status === "Pago" ? item.dataPagamento : item.dataVencimento;
         if (!referenceDate) return !startDate && !endDate;
         const normalizedDate = dateToCivilDate(referenceDate);
         if (!isCivilDateInRange(normalizedDate, startDate, endDate))
@@ -460,47 +474,65 @@ export default function Home() {
         receitasRecebidas: fromCents(
           sumCents(
             visibleTransactions
-              .filter((item) => item.tipo === "Receita" && item.status === "Pago")
+              .filter(
+                (item) => item.tipo === "Receita" && item.status === "Pago",
+              )
               .map((item) => toCents(item.valor)),
           ),
         ),
         despesasPagas: fromCents(
           sumCents(
             visibleTransactions
-              .filter((item) => item.tipo === "Despesa" && item.status === "Pago")
+              .filter(
+                (item) => item.tipo === "Despesa" && item.status === "Pago",
+              )
               .map((item) => toCents(item.valor)),
           ),
         ),
         contasReceber: fromCents(
           sumCents(
             visibleTransactions
-              .filter((item) => item.tipo === "Receita" && ["Aberto", "Vencido"].includes(item.status || ""))
+              .filter(
+                (item) =>
+                  item.tipo === "Receita" &&
+                  ["Aberto", "Vencido"].includes(item.status || ""),
+              )
               .map((item) => toCents(item.valor)),
           ),
         ),
         contasPagar: fromCents(
           sumCents(
             visibleTransactions
-              .filter((item) => item.tipo === "Despesa" && ["Aberto", "Vencido"].includes(item.status || ""))
+              .filter(
+                (item) =>
+                  item.tipo === "Despesa" &&
+                  ["Aberto", "Vencido"].includes(item.status || ""),
+              )
               .map((item) => toCents(item.valor)),
           ),
         ),
         recebimentosVencidos: fromCents(
           sumCents(
             visibleTransactions
-              .filter((item) => item.tipo === "Receita" && item.status === "Vencido")
+              .filter(
+                (item) => item.tipo === "Receita" && item.status === "Vencido",
+              )
               .map((item) => toCents(item.valor)),
           ),
         ),
         pagamentosVencidos: fromCents(
           sumCents(
             visibleTransactions
-              .filter((item) => item.tipo === "Despesa" && item.status === "Vencido")
+              .filter(
+                (item) => item.tipo === "Despesa" && item.status === "Vencido",
+              )
               .map((item) => toCents(item.valor)),
           ),
         ),
         resultadoRealizado: fromCents(
-          subtractDashboardCents(visibleTransactions.filter((item) => item.status === "Pago")),
+          subtractDashboardCents(
+            visibleTransactions.filter((item) => item.status === "Pago"),
+          ),
         ),
         saldoPrevisto: fromCents(subtractDashboardCents(visibleTransactions)),
         saldoBancarioRealizado: state.data.saldoBancarioRealizado,
@@ -684,7 +716,9 @@ export default function Home() {
             <div className="rounded-md border border-[#dfe8e2] bg-white px-4 py-2 text-right">
               <p className="text-[11px] text-[#87958d]">Saldo consolidado</p>
               <p className="text-sm font-semibold text-[#2e7055]">
-                {currency.format(consolidatedBalance)}
+                {state.status === "success"
+                  ? currency.format(consolidatedBalance)
+                  : "—"}
               </p>
             </div>
           </div>
@@ -724,8 +758,10 @@ function DashboardDetails({
     date.setDate(1);
     date.setMonth(date.getMonth() - (5 - index));
     const entries = transactions.filter((item) => {
-      if (!item.createdAt) return false;
-      const created = new Date(item.createdAt);
+      const financialDate =
+        item.status === "Pago" ? item.dataPagamento : item.dataVencimento;
+      if (!financialDate) return false;
+      const created = new Date(financialDate);
       return (
         created.getFullYear() === date.getFullYear() &&
         created.getMonth() === date.getMonth()
@@ -849,8 +885,16 @@ function DashboardDetails({
                       </span>
                     </td>
                     <td>
-                      {item.createdAt
-                        ? new Date(item.createdAt).toLocaleDateString("pt-BR")
+                      {(
+                        item.status === "Pago"
+                          ? item.dataPagamento
+                          : item.dataVencimento
+                      )
+                        ? new Date(
+                            item.status === "Pago"
+                              ? item.dataPagamento!
+                              : item.dataVencimento!,
+                          ).toLocaleDateString("pt-BR")
                         : "?"}
                     </td>
                     <td>{item.status || "?"}</td>

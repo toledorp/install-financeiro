@@ -16,6 +16,7 @@ import {
   type RateLimitRecord,
   type RateLimitStore,
 } from "@/lib/auth-rate-limit";
+import { connectDB } from "@/lib/mongodb";
 
 export const SESSION_COOKIE = "install_session";
 export const CSRF_COOKIE = "install_csrf";
@@ -164,6 +165,7 @@ function cookieValueByName(request: Request | NextRequest, name: string) {
 async function getSession(request: Request | NextRequest) {
   const token = cookieValue(request);
   if (!token) return null;
+  await connectDB();
   return SessionModel.findOne({
     tokenHash: hashKey(token),
     revokedAt: null,
@@ -220,11 +222,13 @@ export async function requireAuthenticated(request: Request | NextRequest) {
 
 export async function revokeSession(request: Request | NextRequest) {
   const token = cookieValue(request);
-  if (token)
+  if (token) {
+    await connectDB();
     await SessionModel.updateOne(
       { tokenHash: hashKey(token) },
       { $set: { revokedAt: new Date() } },
     );
+  }
 }
 
 export function sessionCookie(token: string, expiresAt: Date) {
