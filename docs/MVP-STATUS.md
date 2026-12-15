@@ -5,7 +5,7 @@ Atualizado em: 14/12/2026
 ## Estado atual
 
 - Branch: `release/mvp-v0.1.0`.
-- Último commit: `7c8224f` — `docs(mvp): update authentication checkpoint`.
+- Último commit: `bab39f7` — `docs(mvp): prepare release and recovery procedures`.
 - Diretório de trabalho: limpo.
 - Arquitetura: Next.js único no Render, MongoDB Atlas e comunicação same-origin.
 - Banco de homologação: `install_financeiro_dev`.
@@ -41,6 +41,7 @@ Atualizado em: 14/12/2026
 - Dashboard carregado normalmente.
 - Sessão registrada em `authsessions`.
 - MongoDB de desenvolvimento operacional.
+- Documentação de release, recuperação, rollback e PR preparada em `docs/MVP-RELEASE.md` e `docs/PR-MVP.md`.
 
 ## BLOQUEADO
 
