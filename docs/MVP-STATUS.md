@@ -5,7 +5,7 @@ Atualizado em: 14/12/2026
 ## Estado atual
 
 - Branch: `release/mvp-v0.1.0`.
-- Último commit: `6c84c71` — `fix(auth): persist local configuration and fix session index`.
+- Último commit: `7352988` — `test(auth): cover persisted credential loading`.
 - Diretório de trabalho: limpo.
 - Arquitetura: Next.js único no Render, MongoDB Atlas e comunicação same-origin.
 - Banco de homologação: `install_financeiro_dev`.
