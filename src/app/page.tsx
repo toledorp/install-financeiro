@@ -478,7 +478,12 @@ export default function Home() {
         const referenceDate =
           item.status === "Pago" ? item.dataPagamento : item.dataVencimento;
         if (!referenceDate) return !startDate && !endDate;
-        const normalizedDate = dateToCivilDate(referenceDate);
+        let normalizedDate: string;
+        try {
+          normalizedDate = dateToCivilDate(referenceDate);
+        } catch {
+          return !startDate && !endDate;
+        }
         if (!isCivilDateInRange(normalizedDate, startDate, endDate))
           return false;
         return true;
@@ -832,7 +837,14 @@ function DashboardDetails({
       const financialDate =
         item.status === "Pago" ? item.dataPagamento : item.dataVencimento;
       if (!financialDate) return false;
-      const civilDate = dateToCivilDate(financialDate);
+      let civilDate: string;
+      try {
+        civilDate = dateToCivilDate(financialDate);
+      } catch {
+        // No month can be assigned without a valid financial date.
+        // The transaction remains visible in the details with its date warning.
+        return false;
+      }
       const [year, month] = civilDate.split("-").map(Number);
       return year === date.getFullYear() && month === date.getMonth() + 1;
     });
@@ -955,17 +967,11 @@ function DashboardDetails({
                       </span>
                     </td>
                     <td>
-                      {(
+                      {formatCivilDate(
                         item.status === "Pago"
                           ? item.dataPagamento
-                          : item.dataVencimento
-                      )
-                        ? formatCivilDate(
-                            item.status === "Pago"
-                              ? item.dataPagamento!
-                              : item.dataVencimento!,
-                          )
-                        : "?"}
+                          : item.dataVencimento,
+                      )}
                     </td>
                     <td>{item.status || "?"}</td>
                     <td className="p-4 text-right">

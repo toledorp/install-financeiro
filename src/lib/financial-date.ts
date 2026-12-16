@@ -55,8 +55,27 @@ export function civilDateToUtcDate(value: unknown): Date | undefined {
 }
 
 export function formatCivilDate(value: unknown): string {
-  const normalized = normalizeCivilDate(value);
-  if (!normalized) return "";
+  // Read boundary only: BSON Dates reach the browser as JSON ISO UTC strings.
+  // Keep normalizeCivilDate strict for financial input and comparisons.
+  if (value === undefined || value === null || value === "")
+    return "Data não informada";
+  let normalized: string;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return "Data inválida";
+    normalized = dateToCivilDate(value);
+  } else if (typeof value === "string" && isValidCivilDate(value)) {
+    normalized = value;
+  } else if (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) &&
+    isValidCivilDate(value.slice(0, 10)) &&
+    !Number.isNaN(new Date(value).getTime()) &&
+    new Date(value).toISOString().slice(0, 19) === value.slice(0, 19)
+  ) {
+    normalized = value.slice(0, 10);
+  } else {
+    return "Data inválida";
+  }
   const parsed = parts(normalized)!;
   return `${parsed.day.toString().padStart(2, "0")}/${parsed.month.toString().padStart(2, "0")}/${parsed.year}`;
 }
