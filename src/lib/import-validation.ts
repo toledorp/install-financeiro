@@ -1,56 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { toCents } from "./money.ts";
-
-export type ImportClassification = {
-  requiresReview: boolean;
-  reason?: string;
-};
-
-const reviewTerms = [
-  "resgate",
-  "resgat",
-  "transfer",
-  "ted",
-  "doc",
-  "pix entre",
-  "emprest",
-  "estorno",
-  "reembolso",
-  "aplicação",
-  "aplicacao",
-  "investimento",
-];
-
-export function classifyImportForReview(input: {
-  descricao: string;
-  observacoes?: string;
-  tipo: string;
-  origem?: string;
-}): ImportClassification {
-  if (input.origem === "OFX") {
-    return {
-      requiresReview: true,
-      reason:
-        "OFX informa a direção bancária, mas não confirma a classificação operacional.",
-    };
-  }
-  if (input.tipo !== "Receita" && input.tipo !== "Despesa") {
-    return {
-      requiresReview: true,
-      reason:
-        "Transferências, empréstimos e investimentos exigem revisão antes dos indicadores operacionais.",
-    };
-  }
-  const searchable =
-    `${input.descricao} ${input.observacoes ?? ""}`.toLocaleLowerCase("pt-BR");
-  const term = reviewTerms.find((candidate) => searchable.includes(candidate));
-  if (!term) return { requiresReview: false };
-  return {
-    requiresReview: true,
-    reason: `Descrição contém indício de ${term}; confirme a classificação financeira antes de usar os indicadores operacionais.`,
-  };
-}
+export {
+  classifyImportForReview,
+  extractBankReference,
+} from "./import-review.ts";
 
 function canonical(value: unknown) {
   return String(value ?? "")

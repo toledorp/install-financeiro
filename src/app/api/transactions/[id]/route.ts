@@ -14,7 +14,10 @@ import {
   isSourceTransferMovement,
 } from "@/lib/transfer-integrity";
 import { requireAuthenticated } from "@/lib/auth";
-import { featureDisabledResponse, isMvpFeatureEnabled } from "@/lib/mvp-features";
+import {
+  featureDisabledResponse,
+  isMvpFeatureEnabled,
+} from "@/lib/mvp-features";
 
 export const runtime = "nodejs";
 
@@ -45,6 +48,9 @@ const editableFields = [
   "bankAccountId",
   "bankAccountDestinoId",
   "transferenciaComId",
+  "revisaoClassificacao",
+  "revisaoClassificacaoMotivo",
+  "revisaoClassificacaoEm",
 ] as const;
 
 function invalidId() {

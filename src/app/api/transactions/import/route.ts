@@ -20,10 +20,11 @@ import {
   featureDisabledResponse,
   isMvpFeatureEnabled,
 } from "@/lib/mvp-features";
+import { buildImportFingerprint } from "@/lib/import-validation";
 import {
-  buildImportFingerprint,
   classifyImportForReview,
-} from "@/lib/import-validation";
+  extractBankReference,
+} from "@/lib/import-review";
 
 export const runtime = "nodejs";
 
@@ -237,7 +238,11 @@ export async function POST(request: Request) {
       referencia:
         typeof value.referencia === "string"
           ? value.referencia.trim()
-          : undefined,
+          : extractBankReference(
+              typeof value.observacoes === "string"
+                ? value.observacoes
+                : undefined,
+            ),
       dataMovimento:
         typeof value.dataMovimento === "string"
           ? value.dataMovimento

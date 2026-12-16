@@ -37,3 +37,13 @@ test("calcula os indicadores do cenário de homologação do MVP", () => {
   assert.equal(result.contasPagar, 200);
   assert.equal(result.saldoPrevisto, 1050);
 });
+
+test("não contabiliza pendentes de revisão nos indicadores operacionais", () => {
+  const result = calculateFinancialIndicators([
+    { tipo: "Receita", status: "Pago", valor: 100, revisaoClassificacao: true },
+    { tipo: "Despesa", status: "Pago", valor: 40 },
+  ]);
+  assert.equal(result.receitasRecebidas, 0);
+  assert.equal(result.despesasPagas, 40);
+  assert.equal(result.resultadoRealizado, -40);
+});

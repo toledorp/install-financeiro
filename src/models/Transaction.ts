@@ -26,6 +26,7 @@ const TransactionSchema = new mongoose.Schema(
     dataMovimento: Date,
     revisaoClassificacao: { type: Boolean, default: false },
     revisaoClassificacaoMotivo: { type: String, trim: true, maxlength: 500 },
+    revisaoClassificacaoEm: Date,
     importFingerprint: { type: String, trim: true },
     origem: {
       type: String,

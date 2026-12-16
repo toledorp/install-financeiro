@@ -17,6 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 import { isValidCivilDate } from "@/lib/financial-date";
 import { parseMoneyInput } from "@/lib/money";
+import { extractBankReference } from "@/lib/import-review";
 
 type ImportRow = {
   tipo: string;
@@ -82,7 +83,13 @@ function parseCsv(text: string): PreviewRow[] {
     const data = Object.fromEntries(
       header.map((name, column) => [name, values[column] || ""]),
     );
-    const item = { ...data, valor: parseNumber(data.valor || "") } as ImportRow;
+    const item = {
+      ...data,
+      valor: parseNumber(data.valor || ""),
+      referencia: data.referencia || extractBankReference(data.observacoes),
+      dataMovimento: data.dataMovimento || data.dataPagamento || undefined,
+      origem: "CSV" as const,
+    } as ImportRow;
     const error =
       !item.tipo ||
       !item.descricao ||

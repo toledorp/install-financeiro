@@ -46,6 +46,8 @@ type Transaction = {
   valor: number;
   status?: string;
   createdAt: string;
+  revisaoClassificacao?: boolean;
+  revisaoClassificacaoMotivo?: string;
 };
 
 type State =
@@ -73,6 +75,8 @@ export default function LancamentosPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [deleteSuccess, setDeleteSuccess] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [reviewMessage, setReviewMessage] = useState("");
   const deleteRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => deleteRequest.current?.abort(), []);
@@ -124,6 +128,56 @@ export default function LancamentosPage() {
     } finally {
       if (!controller.signal.aborted) setDeleting(false);
       if (deleteRequest.current === controller) deleteRequest.current = null;
+    }
+  }
+
+  async function completeReview(transaction: Transaction) {
+    if (reviewingId) return;
+    setReviewingId(transaction._id);
+    setReviewMessage("");
+    try {
+      const response = await apiFetch(
+        `/api/transactions/${encodeURIComponent(transaction._id)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            revisaoClassificacao: false,
+            revisaoClassificacaoMotivo: null,
+            revisaoClassificacaoEm: new Date().toISOString(),
+          }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok || !result.success)
+        throw new Error(result.error || "Não foi possível concluir a revisão.");
+      setState((current) =>
+        current.status === "success"
+          ? {
+              ...current,
+              transactions: current.transactions.map((item) =>
+                item._id === transaction._id
+                  ? {
+                      ...item,
+                      revisaoClassificacao: false,
+                      revisaoClassificacaoMotivo: undefined,
+                    }
+                  : item,
+              ),
+            }
+          : current,
+      );
+      setReviewMessage(
+        "Revisão concluída; dashboard e indicadores serão recalculados.",
+      );
+    } catch (error) {
+      setReviewMessage(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível concluir a revisão.",
+      );
+    } finally {
+      setReviewingId(null);
     }
   }
 
@@ -220,6 +274,70 @@ export default function LancamentosPage() {
           >
             <CheckCircle2 className="size-4" /> Lançamento excluído com sucesso.
           </p>
+        )}
+        {state.status === "success" && (
+          <Card className="mb-6 gap-0 rounded-lg border border-[#eadfbe] bg-[#fffdf5] py-0 ring-0">
+            <div className="border-b border-[#f0e8ce] px-5 py-5 sm:px-6">
+              <h2 className="text-[15px] font-semibold text-[#6f5b27]">
+                Pendentes de revisão (
+                {
+                  state.transactions.filter((item) => item.revisaoClassificacao)
+                    .length
+                }
+                )
+              </h2>
+              <p className="mt-1 text-xs text-[#8d7a46]">
+                Edite o tipo e as contas quando necessário. Só conclua após
+                confirmar a natureza financeira.
+              </p>
+              {reviewMessage && (
+                <p role="status" className="mt-2 text-xs text-[#35785b]">
+                  {reviewMessage}
+                </p>
+              )}
+            </div>
+            <CardContent className="p-0">
+              {state.transactions
+                .filter((item) => item.revisaoClassificacao)
+                .map((transaction) => (
+                  <div
+                    key={transaction._id}
+                    className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0e8ce] px-5 py-4 last:border-b-0 sm:px-6"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[#4f4325]">
+                        {transaction.descricao}
+                      </p>
+                      <p className="mt-1 text-xs text-[#8d7a46]">
+                        {transaction.tipo} ·{" "}
+                        {currency.format(transaction.valor)}
+                      </p>
+                      {transaction.revisaoClassificacaoMotivo && (
+                        <p className="mt-1 text-xs text-[#8d7a46]">
+                          {transaction.revisaoClassificacaoMotivo}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <Link
+                        href={`/lancamentos/${encodeURIComponent(transaction._id)}/editar`}
+                        className="inline-flex h-8 items-center rounded-md border border-[#dfe8e2] px-2.5 text-xs font-medium text-[#35785b]"
+                      >
+                        Editar classificação
+                      </Link>
+                      <Button
+                        size="sm"
+                        onClick={() => void completeReview(transaction)}
+                        disabled={reviewingId !== null}
+                        className="bg-[#8b742f] hover:bg-[#735f24]"
+                      >
+                        Concluir revisão
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+            </CardContent>
+          </Card>
         )}
         <Card className="gap-0 rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1ee] px-5 py-5 sm:px-6">

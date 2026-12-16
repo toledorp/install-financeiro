@@ -28,6 +28,11 @@ test("aceita formato brasileiro e compara valores normalizados", () => {
   assert.equal(compareMoney(-1, 0), -1);
 });
 
+test("preserva centavos em valores grandes na notação decimal invariável", () => {
+  assert.equal(parseMoneyInput("1226597.59"), 1226597.59);
+  assert.equal(toCents(parseMoneyInput("1226597.59")), 122659759);
+});
+
 test("rejeita valores não finitos, frações de centavo e overflow", () => {
   assert.throws(() => toCents(Number.NaN));
   assert.throws(() => toCents(Number.POSITIVE_INFINITY));

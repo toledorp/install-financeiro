@@ -21,9 +21,20 @@ OFX fornece direção e valor bancários, mas não confirma se o movimento é re
 
 O sistema não inventa uma regra contábil para transformar esses casos em receita ou despesa. A edição/triagem da classificação continua sendo uma etapa de homologação.
 
+Na tela de lançamentos, os itens pendentes aparecem em uma fila própria. O usuário pode abrir **Editar classificação** e depois usar **Concluir revisão**. Transferências exigem origem e destino; resgates e estornos não possuem natureza dedicada no modelo atual e devem permanecer pendentes até uma decisão contábil explícita.
+
+O parser monetário converte strings decimais diretamente em centavos. Isso evita rejeitar valores grandes como `1226597.59` por erro de representação binária.
+
 ## Homologação do CSV de janeiro de 2026
 
-O arquivo com 333 movimentos não está presente no workspace desta etapa, portanto sua aceitação e a lista exata de registros para revisão ainda não foram verificadas. Em ambiente isolado, selecionar a conta correta, carregar o arquivo e conferir:
+O arquivo homologado contém 333 movimentos e, após a correção do parser monetário, foi validado com:
+
+- entradas: `R$ 2.067.008,62`;
+- saídas: `R$ 2.059.052,19`;
+- saldo inicial: `-R$ 7.956,43`;
+- saldo final calculado: `R$ 0,00`.
+
+Para a carga integrada, selecionar a conta correta e conferir:
 
 - 333 linhas, datas e referências preservadas;
 - totais de entradas e saídas contra a planilha;
@@ -31,6 +42,8 @@ O arquivo com 333 movimentos não está presente no workspace desta etapa, porta
 - lista de resgates, transferências, empréstimos, estornos e demais itens marcados;
 - saldo inicial de `-7.956,43` em 31/12/2025 mais o movimento de janeiro;
 - repetição do mesmo arquivo sem novos lançamentos e sem ocultar movimentos legítimos.
+
+A carga integrada em `install_financeiro_dev` foi tentada com conta fictícia, mas a validação de sessão/conexão excedeu o timeout e retornou 503. A conta fictícia e a sessão temporária foram removidas; nenhum lançamento permaneceu gravado.
 
 ## Ativação posterior
 

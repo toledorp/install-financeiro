@@ -15,6 +15,23 @@ function assertSafeCents(value: number) {
   return value;
 }
 
+function parseDecimalString(value: string) {
+  const text = value.trim().replace(/^R\$\s*/i, "");
+  const normalized = text.includes(",")
+    ? text.replace(/\./g, "").replace(",", ".")
+    : text;
+  const match = normalized.match(/^(-?)(\d+)(?:\.(\d{1,2}))?$/);
+  if (!match) throw new MoneyValidationError("invalid monetary value");
+  const whole = BigInt(`${match[1]}${match[2]}`);
+  const fraction = BigInt((match[3] ?? "").padEnd(2, "0"));
+  const cents =
+    whole * BigInt(MONEY_SCALE) +
+    (whole < BigInt(0) ? -fraction : fraction);
+  if (cents > BigInt(MAX_SAFE_CENTS) || cents < BigInt(-MAX_SAFE_CENTS))
+    throw new MoneyValidationError("safe monetary limit exceeded");
+  return Number(cents) / MONEY_SCALE;
+}
+
 /** Converts a real-denominated value to integer cents without implicit rounding. */
 export function toCents(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -22,7 +39,11 @@ export function toCents(value: unknown): number {
   }
   const cents = value * MONEY_SCALE;
   const rounded = Math.round(cents);
-  if (Math.abs(cents - rounded) > 1e-9) {
+  const floatingPointTolerance = Math.max(
+    1e-9,
+    Number.EPSILON * Math.max(1, Math.abs(cents)) * 4,
+  );
+  if (Math.abs(cents - rounded) > floatingPointTolerance) {
     throw new MoneyValidationError(
       "O valor monetário deve ter no máximo duas casas decimais.",
     );
@@ -82,7 +103,7 @@ export function parseMoneyInput(value: unknown): number {
   if (!/^-?\d+(?:\.\d+)?$/.test(normalized)) {
     throw new MoneyValidationError("O valor monetário é inválido.");
   }
-  return normalizeMoney(Number(normalized));
+  return parseDecimalString(value);
 }
 
 export function formatMoney(value: number, locale = "pt-BR") {

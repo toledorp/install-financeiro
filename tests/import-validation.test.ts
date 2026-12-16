@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildImportFingerprint,
   classifyImportForReview,
+  extractBankReference,
 } from "../src/lib/import-validation.ts";
 
 const base = {
@@ -45,5 +46,26 @@ test("movimentos sensíveis ficam pendentes de revisão sem inventar classifica�
     classifyImportForReview({ tipo: "Despesa", descricao: "Aluguel" })
       .requiresReview,
     false,
+  );
+});
+
+test("rótulo Documento não é confundido com operação DOC", () => {
+  assert.equal(extractBankReference("Documento: 123456"), "123456");
+  assert.equal(
+    classifyImportForReview({
+      tipo: "Despesa",
+      descricao: "Pagamento fornecedor",
+      observacoes: "Documento: 123456",
+      origem: "CSV",
+    }).requiresReview,
+    false,
+  );
+  assert.equal(
+    classifyImportForReview({
+      tipo: "Despesa",
+      descricao: "Transferência entre contas",
+      origem: "CSV",
+    }).requiresReview,
+    true,
   );
 });
