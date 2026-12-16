@@ -27,3 +27,14 @@ test("o dashboard identifica datas financeiras sem usar createdAt", () => {
   assert.match(page, /formatCivilDate\(/);
   assert.doesNotMatch(page, /Receitas e despesas por mês de criação/);
 });
+
+test("a importação exige conta, mostra a conta na confirmação e vincula o lote", () => {
+  const page = source("src/app/importacao-csv/page.tsx");
+  const route = source("src/app/api/transactions/import/route.ts");
+  assert.match(page, /Selecione uma conta ativa/);
+  assert.match(page, /Confirme antes de gravar/);
+  assert.match(page, /selectedAccount\.banco/);
+  assert.match(route, /Selecione uma conta bancária ativa antes de importar/);
+  assert.match(route, /bankAccountId: String\(bankAccountId\)/);
+  assert.match(route, /importFingerprint/);
+});

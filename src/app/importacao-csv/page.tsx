@@ -30,6 +30,9 @@ type ImportRow = {
   dataVencimento?: string;
   dataPagamento?: string;
   observacoes?: string;
+  referencia?: string;
+  dataMovimento?: string;
+  origem?: "CSV" | "OFX";
 };
 
 type PreviewRow = ImportRow & { line: number; error?: string };
@@ -127,6 +130,9 @@ function parseOfx(text: string): PreviewRow[] {
       valor: Math.abs(amount),
       status: "Pago",
       dataPagamento: date,
+      dataMovimento: date,
+      referencia: readOfxTag(block, "FITID") || undefined,
+      origem: "OFX",
       observacoes: readOfxTag(block, "FITID")
         ? `OFX: ${readOfxTag(block, "FITID")}`
         : undefined,
@@ -158,6 +164,7 @@ export default function ImportacaoCsvPage() {
   const [loading, setLoading] = useState(false);
   const [accounts, setAccounts] = useState<BankAccount[]>([]);
   const [bankAccountId, setBankAccountId] = useState("");
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
 
   useEffect(() => {
     apiFetch("/api/bank-accounts", { cache: "no-store" })
@@ -188,6 +195,13 @@ export default function ImportacaoCsvPage() {
   }
 
   async function importRows() {
+    if (!bankAccountId) {
+      setMessage({
+        type: "error",
+        text: "Selecione uma conta bancária ativa antes de confirmar a importação.",
+      });
+      return;
+    }
     const validRows = preview
       .filter((row) => !row.error)
       .map(
@@ -211,12 +225,13 @@ export default function ImportacaoCsvPage() {
         }),
       });
       const result = await response.json();
-      if (!response.ok || !result.success)
+      if (!response.ok && response.status !== 207)
         throw new Error(result.error || "Não foi possível importar o arquivo.");
       setMessage({
         type: "success",
-        text: `${result.count} lançamento(s) importado(s) com sucesso.`,
+        text: `${result.count} lançamento(s) gravado(s). ${result.duplicates?.length ?? 0} repetido(s) ignorado(s).${result.failures?.length ? ` ${result.failures.length} falha(s).` : ""}`,
       });
+      setConfirmationOpen(false);
       setPreview([]);
       setFileName("");
     } catch (error) {
@@ -233,6 +248,29 @@ export default function ImportacaoCsvPage() {
   }
 
   const invalidCount = preview.filter((row) => row.error).length;
+  const selectedAccount = accounts.find(
+    (account) => account._id === bankAccountId,
+  );
+  const entriesTotal = preview
+    .filter((row) => row.tipo === "Receita" && !row.error)
+    .reduce(
+      (sum, row) => sum + (Number.isFinite(row.valor) ? row.valor : 0),
+      0,
+    );
+  const exitsTotal = preview
+    .filter((row) => row.tipo === "Despesa" && !row.error)
+    .reduce(
+      (sum, row) => sum + (Number.isFinite(row.valor) ? row.valor : 0),
+      0,
+    );
+  const reviewCount = preview.filter(
+    (row) =>
+      row.origem === "OFX" ||
+      (row.tipo !== "Receita" && row.tipo !== "Despesa") ||
+      /resgat|transfer|ted|doc|pix entre|emprest|estorn|reembols|aplica|investiment/i.test(
+        `${row.descricao} ${row.observacoes ?? ""}`,
+      ),
+  ).length;
   return (
     <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
       <header className="border-b border-[#e9eeeb] bg-white">
@@ -295,7 +333,9 @@ export default function ImportacaoCsvPage() {
                 onChange={(event) => setBankAccountId(event.target.value)}
                 className="h-10 w-full rounded-md border border-[#dfe8e2] bg-white px-3 text-sm text-[#354a3e]"
               >
-                <option value="">Sem conta associada</option>
+                <option value="">
+                  Selecione uma conta ativa (obrigatório)
+                </option>
                 {accounts.map((account) => (
                   <option key={account._id} value={account._id}>
                     {account.banco} · {account.nome} · {account.numero}
@@ -343,6 +383,16 @@ export default function ImportacaoCsvPage() {
                 {message.text}
               </div>
             )}
+            {selectedAccount && (
+              <p className="mt-4 rounded-md bg-[#edf6f0] px-4 py-3 text-sm text-[#35785b]">
+                Conta escolhida:{" "}
+                <strong>
+                  {selectedAccount.banco} · {selectedAccount.nome} ·{" "}
+                  {selectedAccount.numero}
+                </strong>
+                . Todos os lançamentos serão vinculados a ela.
+              </p>
+            )}
           </CardContent>
         </Card>
         {preview.length > 0 && (
@@ -356,23 +406,86 @@ export default function ImportacaoCsvPage() {
                 </p>
               </div>
               <Button
-                onClick={() => void importRows()}
-                disabled={loading || invalidCount > 0}
+                onClick={() => {
+                  if (!bankAccountId) {
+                    setMessage({
+                      type: "error",
+                      text: "Selecione uma conta bancária ativa para continuar.",
+                    });
+                    return;
+                  }
+                  setConfirmationOpen(true);
+                }}
+                disabled={loading || invalidCount > 0 || !selectedAccount}
                 className="bg-[#205b4f] hover:bg-[#174b3f]"
               >
                 <Upload className="size-4" />{" "}
-                {loading ? "Importando..." : "Importar lançamentos"}
+                {loading ? "Importando..." : "Revisar e confirmar"}
               </Button>
             </div>
+            {confirmationOpen && selectedAccount && (
+              <div className="border-b border-[#edf1ee] bg-[#fffdf5] px-5 py-4 text-sm text-[#52675b]">
+                <p className="font-semibold text-[#354a3e]">
+                  Confirme antes de gravar
+                </p>
+                <p className="mt-1">
+                  Conta:{" "}
+                  <strong>
+                    {selectedAccount.banco} · {selectedAccount.nome} ·{" "}
+                    {selectedAccount.numero}
+                  </strong>
+                </p>
+                <p className="mt-1">
+                  {preview.length} linha(s) válidas · Entradas:{" "}
+                  <strong>
+                    {entriesTotal.toLocaleString("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    })}
+                  </strong>{" "}
+                  · Saídas:{" "}
+                  <strong>
+                    {exitsTotal.toLocaleString("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    })}
+                  </strong>
+                </p>
+                {reviewCount > 0 && (
+                  <p className="mt-1 text-[#a85343]">
+                    {reviewCount} movimento(s) contém indicação de resgate,
+                    transferência, empréstimo, estorno ou investimento e
+                    ficará(ão) marcado(s) para revisão.
+                  </p>
+                )}
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => setConfirmationOpen(false)}
+                  >
+                    Voltar
+                  </Button>
+                  <Button
+                    onClick={() => void importRows()}
+                    disabled={loading}
+                    className="bg-[#205b4f] hover:bg-[#174b3f]"
+                  >
+                    Confirmar gravação
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="overflow-x-auto">
               <table className="min-w-[900px] w-full text-left text-sm">
                 <thead className="bg-[#fafbfa] text-xs text-[#87958d]">
                   <tr>
                     <th className="px-5 py-3">Linha</th>
                     <th className="px-4 py-3">Tipo</th>
+                    <th className="px-4 py-3">Data</th>
                     <th className="px-4 py-3">Descrição</th>
                     <th className="px-4 py-3">Valor</th>
                     <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Conta</th>
                     <th className="px-4 py-3">Validação</th>
                   </tr>
                 </thead>
@@ -381,6 +494,12 @@ export default function ImportacaoCsvPage() {
                     <tr key={row.line} className="border-t border-[#f0f3f1]">
                       <td className="px-5 py-3 text-[#718078]">{row.line}</td>
                       <td className="px-4 py-3">{row.tipo || "—"}</td>
+                      <td className="px-4 py-3">
+                        {row.dataMovimento ||
+                          row.dataPagamento ||
+                          row.dataVencimento ||
+                          "—"}
+                      </td>
                       <td className="max-w-[300px] truncate px-4 py-3 font-medium">
                         {row.descricao || "—"}
                       </td>
@@ -393,6 +512,11 @@ export default function ImportacaoCsvPage() {
                           : "—"}
                       </td>
                       <td className="px-4 py-3">{row.status || "—"}</td>
+                      <td className="max-w-[220px] truncate px-4 py-3">
+                        {selectedAccount
+                          ? `${selectedAccount.banco} · ${selectedAccount.nome} · ${selectedAccount.numero}`
+                          : "Selecione uma conta"}
+                      </td>
                       <td
                         className={`px-4 py-3 text-xs ${row.error ? "text-[#b76552]" : "text-[#498362]"}`}
                       >

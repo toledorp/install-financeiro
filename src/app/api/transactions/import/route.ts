@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { MongoServerError } from "mongodb";
 
 import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
@@ -15,11 +16,21 @@ import {
 import { civilDateToUtcDate, isValidCivilDate } from "@/lib/financial-date";
 import { parseMoneyInput } from "@/lib/money";
 import { requireAuthenticated } from "@/lib/auth";
-import { featureDisabledResponse, isMvpFeatureEnabled } from "@/lib/mvp-features";
+import {
+  featureDisabledResponse,
+  isMvpFeatureEnabled,
+} from "@/lib/mvp-features";
+import {
+  buildImportFingerprint,
+  classifyImportForReview,
+} from "@/lib/import-validation";
 
 export const runtime = "nodejs";
 
 const FinancialBankAccount = BankAccount as unknown as mongoose.Model<
+  Record<string, unknown>
+>;
+const FinancialTransaction = Transaction as unknown as mongoose.Model<
   Record<string, unknown>
 >;
 
@@ -46,7 +57,9 @@ type ImportRow = {
   dataVencimento?: string;
   dataPagamento?: string;
   observacoes?: string;
-  bankAccountId?: string;
+  referencia?: string;
+  dataMovimento?: string;
+  origem?: "CSV" | "OFX";
 };
 
 function oppositeTransactionType(type?: string) {
@@ -157,7 +170,8 @@ function validateRow(row: ImportRow) {
     Number.isFinite(row.valor) &&
     row.valor > 0 &&
     validDate(row.dataVencimento) &&
-    validDate(row.dataPagamento)
+    validDate(row.dataPagamento) &&
+    validDate(row.dataMovimento)
   );
 }
 
@@ -189,7 +203,16 @@ export async function POST(request: Request) {
     body && typeof body === "object" && "bankAccountId" in body
       ? (body as { bankAccountId?: unknown }).bankAccountId
       : undefined;
-  if (bankAccountId && !mongoose.isObjectIdOrHexString(String(bankAccountId))) {
+  if (!bankAccountId) {
+    return Response.json(
+      {
+        success: false,
+        error: "Selecione uma conta bancária ativa antes de importar.",
+      },
+      { status: 400 },
+    );
+  }
+  if (!mongoose.isObjectIdOrHexString(String(bankAccountId))) {
     return Response.json(
       { success: false, error: "Conta bancária inválida." },
       { status: 400 },
@@ -210,6 +233,15 @@ export async function POST(request: Request) {
           return Number.NaN;
         }
       })(),
+      origem: value.origem === "OFX" ? "OFX" : "CSV",
+      referencia:
+        typeof value.referencia === "string"
+          ? value.referencia.trim()
+          : undefined,
+      dataMovimento:
+        typeof value.dataMovimento === "string"
+          ? value.dataMovimento
+          : undefined,
     } as ImportRow;
   });
 
@@ -227,7 +259,7 @@ export async function POST(request: Request) {
   try {
     await import("@/lib/mongodb").then(({ connectDB }) => connectDB());
     await validateBankAccountReferences(
-      [bankAccountId ? String(bankAccountId) : undefined],
+      [String(bankAccountId)],
       async (id) =>
         (await FinancialBankAccount.findById(id)
           .select("_id ativo")
@@ -238,39 +270,86 @@ export async function POST(request: Request) {
     );
     const ownAccounts = await FinancialBankAccount.find().select("_id").lean();
     const ownAccountIds = ownAccounts.map((account) => String(account._id));
-    const created = await Promise.all(
-      normalizedRows.map(async (row) => {
+    const created = [];
+    const duplicates: number[] = [];
+    const failures: Array<{ line: number; error: string }> = [];
+    for (const [index, row] of normalizedRows.entries()) {
+      const classification = classifyImportForReview({
+        ...row,
+        origem: row.origem,
+      });
+      const importFingerprint = buildImportFingerprint({
+        bankAccountId: String(bankAccountId),
+        origem: row.origem ?? "CSV",
+        referencia: row.referencia,
+        tipo: row.tipo,
+        descricao: row.descricao,
+        valor: row.valor,
+        status: row.status,
+        dataMovimento: row.dataMovimento,
+        dataVencimento: row.dataVencimento,
+        dataPagamento: row.dataPagamento,
+      });
+      const existing = await FinancialTransaction.findOne({ importFingerprint })
+        .select("_id")
+        .lean();
+      if (existing) {
+        duplicates.push(index + 1);
+        continue;
+      }
+      try {
         const transaction = new Transaction({
           ...row,
-          origem: row.observacoes?.toUpperCase().startsWith("OFX:")
-            ? "OFX"
-            : "CSV",
-          bankAccountId: bankAccountId || undefined,
+          bankAccountId: String(bankAccountId),
+          importFingerprint,
+          revisaoClassificacao: classification.requiresReview,
+          revisaoClassificacaoMotivo: classification.reason,
+          dataMovimento: civilDateToUtcDate(row.dataMovimento),
           dataVencimento: civilDateToUtcDate(row.dataVencimento),
           dataPagamento: civilDateToUtcDate(row.dataPagamento),
         });
         await transaction.validate();
-        return transaction.save();
-      }),
-    );
-    const detectedTransfers = bankAccountId
-      ? (
-          await Promise.all(
-            created
-              .filter((transaction) => transaction.origem === "OFX")
-              .map((transaction) =>
-                detectTransfer(
-                  transaction,
-                  String(bankAccountId),
-                  ownAccountIds,
-                ),
-              ),
-          )
-        ).filter(Boolean).length
-      : 0;
+        await transaction.save();
+        created.push(transaction);
+      } catch (error) {
+        if (error instanceof mongoose.Error.ValidationError) {
+          failures.push({
+            line: index + 1,
+            error: "Dados inválidos para esta linha.",
+          });
+        } else if (error instanceof MongoServerError && error.code === 11000) {
+          duplicates.push(index + 1);
+        } else {
+          failures.push({
+            line: index + 1,
+            error: "Falha ao gravar esta linha.",
+          });
+        }
+      }
+    }
+    const detectedTransfers = (
+      await Promise.all(
+        created
+          .filter((transaction) => transaction.origem === "OFX")
+          .map((transaction) =>
+            detectTransfer(transaction, String(bankAccountId), ownAccountIds),
+          ),
+      )
+    ).filter(Boolean).length;
     return Response.json(
-      { success: true, count: created.length, detectedTransfers },
-      { status: 201 },
+      {
+        success: failures.length === 0,
+        count: created.length,
+        duplicates,
+        failures,
+        detectedTransfers,
+        message: failures.length
+          ? "A importação foi parcialmente concluída; confira as linhas informadas."
+          : duplicates.length
+            ? "Importação concluída; linhas já importadas foram ignoradas."
+            : undefined,
+      },
+      { status: failures.length ? 207 : 201 },
     );
   } catch (error) {
     if (error instanceof FinancialValidationError) {

@@ -22,6 +22,11 @@ const TransactionSchema = new mongoose.Schema(
     dataVencimento: Date,
     dataPagamento: Date,
     observacoes: String,
+    referencia: { type: String, trim: true, maxlength: 200 },
+    dataMovimento: Date,
+    revisaoClassificacao: { type: Boolean, default: false },
+    revisaoClassificacaoMotivo: { type: String, trim: true, maxlength: 500 },
+    importFingerprint: { type: String, trim: true },
     origem: {
       type: String,
       enum: ["Manual", "CSV", "OFX"],
@@ -51,6 +56,11 @@ const TransactionSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
+);
+
+TransactionSchema.index(
+  { bankAccountId: 1, importFingerprint: 1 },
+  { unique: true, sparse: true },
 );
 
 export type TransactionData = mongoose.InferSchemaType<

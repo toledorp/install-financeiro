@@ -44,7 +44,13 @@ export async function GET(request: Request) {
           receitasCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Receita"] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -53,7 +59,13 @@ export async function GET(request: Request) {
           despesasCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Despesa"] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -62,7 +74,14 @@ export async function GET(request: Request) {
           receitasRecebidasCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }, { $eq: ["$status", "Pago"] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Receita"] },
+                    { $eq: ["$status", "Pago"] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -71,7 +90,14 @@ export async function GET(request: Request) {
           despesasPagasCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }, { $eq: ["$status", "Pago"] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Despesa"] },
+                    { $eq: ["$status", "Pago"] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -80,7 +106,14 @@ export async function GET(request: Request) {
           contasReceberCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }, { $in: ["$status", ["Aberto", "Vencido"]] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Receita"] },
+                    { $in: ["$status", ["Aberto", "Vencido"]] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -89,7 +122,14 @@ export async function GET(request: Request) {
           contasPagarCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }, { $in: ["$status", ["Aberto", "Vencido"]] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Despesa"] },
+                    { $in: ["$status", ["Aberto", "Vencido"]] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -98,7 +138,14 @@ export async function GET(request: Request) {
           recebimentosVencidosCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Receita"] }, { $eq: ["$status", "Vencido"] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Receita"] },
+                    { $eq: ["$status", "Vencido"] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -107,7 +154,14 @@ export async function GET(request: Request) {
           pagamentosVencidosCentavos: {
             $sum: {
               $cond: [
-                { $and: [validMoney, { $eq: ["$tipo", "Despesa"] }, { $eq: ["$status", "Vencido"] }] },
+                {
+                  $and: [
+                    validMoney,
+                    { $ne: ["$revisaoClassificacao", true] },
+                    { $eq: ["$tipo", "Despesa"] },
+                    { $eq: ["$status", "Vencido"] },
+                  ],
+                },
                 { $round: [centsValue, 0] },
                 0,
               ],
@@ -134,15 +188,36 @@ export async function GET(request: Request) {
     const despesasPagas = fromCents(totals?.despesasPagasCentavos ?? 0);
     const contasReceber = fromCents(totals?.contasReceberCentavos ?? 0);
     const contasPagar = fromCents(totals?.contasPagarCentavos ?? 0);
-    const recebimentosVencidos = fromCents(totals?.recebimentosVencidosCentavos ?? 0);
-    const pagamentosVencidos = fromCents(totals?.pagamentosVencidosCentavos ?? 0);
-    const [bankBalance] = await BankAccount.aggregate<{ saldoInicialCentavos: number }>([
+    const recebimentosVencidos = fromCents(
+      totals?.recebimentosVencidosCentavos ?? 0,
+    );
+    const pagamentosVencidos = fromCents(
+      totals?.pagamentosVencidosCentavos ?? 0,
+    );
+    const [bankBalance] = await BankAccount.aggregate<{
+      saldoInicialCentavos: number;
+    }>([
       {
         $group: {
           _id: null,
           saldoInicialCentavos: {
             $sum: {
-              $round: [{ $multiply: [{ $convert: { input: "$saldoInicial", to: "double", onError: 0, onNull: 0 } }, 100] }, 0],
+              $round: [
+                {
+                  $multiply: [
+                    {
+                      $convert: {
+                        input: "$saldoInicial",
+                        to: "double",
+                        onError: 0,
+                        onNull: 0,
+                      },
+                    },
+                    100,
+                  ],
+                },
+                0,
+              ],
             },
           },
         },
