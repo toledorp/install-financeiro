@@ -23,20 +23,21 @@ export function buildImportFingerprint(input: {
   dataMovimento?: string;
   dataVencimento?: string;
   dataPagamento?: string;
+  sourceRow?: number;
 }) {
-  const identity = input.referencia
-    ? [input.bankAccountId, input.origem, "ref", canonical(input.referencia)]
-    : [
-        input.bankAccountId,
-        input.origem,
-        "content",
-        canonical(input.tipo),
-        canonical(input.descricao),
-        String(toCents(input.valor)),
-        canonical(input.status),
-        canonical(input.dataMovimento),
-        canonical(input.dataVencimento),
-        canonical(input.dataPagamento),
-      ];
+  const identity = [
+    input.bankAccountId,
+    input.origem,
+    input.referencia ? "ref-context" : "content",
+    canonical(input.referencia),
+    canonical(input.tipo),
+    canonical(input.descricao),
+    String(toCents(input.valor)),
+    canonical(input.status),
+    canonical(input.dataMovimento),
+    canonical(input.dataVencimento),
+    canonical(input.dataPagamento),
+    input.sourceRow === undefined ? "" : String(input.sourceRow),
+  ];
   return createHash("sha256").update(identity.join("\u001f")).digest("hex");
 }

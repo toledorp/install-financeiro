@@ -24,15 +24,29 @@ test("a impressão digital não deduplica movimentos legítimos apenas por data 
   );
 });
 
-test("referência externa identifica a repetição do mesmo movimento", () => {
+test("referência externa reforça a identidade sem ocultar movimento diferente", () => {
   const first = buildImportFingerprint({ ...base, referencia: "FIT-123" });
   const repeated = buildImportFingerprint({
     ...base,
     referencia: " FIT-123 ",
-    descricao: "Descrição atualizada pelo banco",
-    valor: 999,
   });
   assert.equal(first, repeated);
+  assert.notEqual(
+    first,
+    buildImportFingerprint({
+      ...base,
+      referencia: "FIT-123",
+      descricao: "Outro movimento",
+    }),
+  );
+  assert.notEqual(
+    buildImportFingerprint({ ...base, sourceRow: 10 }),
+    buildImportFingerprint({ ...base, sourceRow: 11 }),
+  );
+  assert.equal(
+    buildImportFingerprint({ ...base, sourceRow: 10 }),
+    buildImportFingerprint({ ...base, sourceRow: 10 }),
+  );
 });
 
 test("movimentos sensíveis ficam pendentes de revisão sem inventar classificação", () => {

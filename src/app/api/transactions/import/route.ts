@@ -61,6 +61,7 @@ type ImportRow = {
   referencia?: string;
   dataMovimento?: string;
   origem?: "CSV" | "OFX";
+  sourceRow?: number;
 };
 
 function oppositeTransactionType(type?: string) {
@@ -247,6 +248,12 @@ export async function POST(request: Request) {
         typeof value.dataMovimento === "string"
           ? value.dataMovimento
           : undefined,
+      sourceRow:
+        typeof value.sourceRow === "number" &&
+        Number.isInteger(value.sourceRow) &&
+        value.sourceRow > 0
+          ? value.sourceRow
+          : undefined,
     } as ImportRow;
   });
 
@@ -294,6 +301,7 @@ export async function POST(request: Request) {
         dataMovimento: row.dataMovimento,
         dataVencimento: row.dataVencimento,
         dataPagamento: row.dataPagamento,
+        sourceRow: row.sourceRow,
       });
       const existing = await FinancialTransaction.findOne({ importFingerprint })
         .select("_id")

@@ -56,3 +56,8 @@ A carga integrada em `install_financeiro_dev` foi tentada com conta fictícia, m
 7. Monitorar logs e primeira carga; manter o commit anterior disponível para rollback.
 
 Nenhuma credencial, `.env.local`, configuração do Atlas, dado real ou serviço Render foi alterado nesta etapa.
+# Atualização da homologação local
+
+A conectividade foi recuperada e o teste integrado foi concluído em `install_financeiro_dev`, sem uso de produção. O CSV gravou 333 de 333 linhas, com os totais acima, saldo da conta fictícia em R$ 0,00 antes dos testes adicionais e duas pendências de revisão. A reimportação retornou 333 duplicidades. O teste de lote repetido gravou uma ocorrência e ignorou a repetida; o lote inválido retornou 400 sem alterar a contagem. Os dados temporários foram removidos e os contadores finais ficaram em zero.
+
+Para preservar ocorrências legítimas que tenham todos os campos iguais, CSV e OFX enviados pela interface incluem a posição original (`sourceRow`) na impressão digital. A mesma posição no mesmo arquivo é idempotente. Se o banco não fornecer referência estável, reordenar ou inserir linhas antes de uma reimportação pode gerar uma identidade diferente; por isso a ordem do arquivo deve ser preservada. A referência bancária, inclusive quando aparece como `Documento:`, é apenas contexto e não transforma automaticamente a operação em DOC, TED ou PIX.

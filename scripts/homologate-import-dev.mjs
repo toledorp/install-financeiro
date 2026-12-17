@@ -15,6 +15,7 @@ process.env.MVP_ENABLE_IMPORT = "true";
 
 const file = process.argv[2];
 if (!file) throw new Error("Informe o caminho do CSV.");
+const baseUrl = process.env.HOMOLOGATION_BASE_URL ?? "http://127.0.0.1:3000";
 
 const text = await (await import("node:fs/promises")).readFile(file, "utf8");
 function splitCsv(value) {
@@ -41,7 +42,7 @@ function splitCsv(value) {
 
 const rows = splitCsv(text);
 const header = rows[0];
-const importedRows = rows.slice(1).map((values) => {
+const importedRows = rows.slice(1).map((values, index) => {
   const data = Object.fromEntries(
     header.map((name, index) => [name, values[index] || ""]),
   );
@@ -49,6 +50,7 @@ const importedRows = rows.slice(1).map((values) => {
     ...data,
     valor: parseMoneyInput(data.valor),
     origem: "CSV",
+    sourceRow: index + 2,
     dataMovimento: data.dataPagamento || undefined,
   };
 });
@@ -56,6 +58,7 @@ const importedRows = rows.slice(1).map((values) => {
 let account;
 let session;
 const result = {};
+let cleanup;
 try {
   await connectDB();
   account = await BankAccount.create({
@@ -82,7 +85,7 @@ try {
     "x-csrf-token": csrf,
   };
   const importRequest = (body) =>
-    fetch("http://127.0.0.1:3000/api/transactions/import", {
+    fetch(`${baseUrl}/api/transactions/import`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
@@ -110,7 +113,10 @@ try {
   const duplicateBody = await duplicate.json();
   const sameBatch = await importRequest({
     bankAccountId: String(account._id),
-    rows: [importedRows[0], importedRows[0]],
+    rows: [
+      { ...importedRows[0], sourceRow: 9001 },
+      { ...importedRows[0], sourceRow: 9001 },
+    ],
   });
   const sameBatchBody = await sameBatch.json();
   const invalidBatch = await importRequest({
@@ -118,20 +124,53 @@ try {
     rows: [importedRows[0], { ...importedRows[1], valor: "valor-invalido" }],
   });
   const invalidBatchBody = await invalidBatch.json();
-  const dashboardResponse = await fetch("http://127.0.0.1:3000/api/dashboard", {
+  const dashboardBeforeResponse = await fetch(`${baseUrl}/api/dashboard`, {
     headers: { cookie },
     signal: AbortSignal.timeout(300000),
   });
-  const dashboard = await dashboardResponse.json();
-  const accountResponse = await fetch(
-    "http://127.0.0.1:3000/api/bank-accounts",
-    {
-      headers: { cookie },
-      signal: AbortSignal.timeout(300000),
-    },
+  const dashboardBefore = await dashboardBeforeResponse.json();
+  const accountBeforeResponse = await fetch(`${baseUrl}/api/bank-accounts`, {
+    headers: { cookie },
+    signal: AbortSignal.timeout(300000),
+  });
+  const accountsBefore = await accountBeforeResponse.json();
+  const accountBefore = accountsBefore.data?.find(
+    (item) => String(item._id) === String(account._id),
   );
-  const accounts = await accountResponse.json();
-  const accountSummary = accounts.data?.find(
+  const pending = await Transaction.find({
+    bankAccountId: account._id,
+    revisaoClassificacao: true,
+  })
+    .select("_id")
+    .lean();
+  const reviewed = [];
+  for (const item of pending) {
+    const response = await fetch(
+      `${baseUrl}/api/transactions/${String(item._id)}`,
+      {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          revisaoClassificacao: false,
+          revisaoClassificacaoMotivo: null,
+          revisaoClassificacaoEm: new Date().toISOString(),
+        }),
+        signal: AbortSignal.timeout(300000),
+      },
+    );
+    reviewed.push({ status: response.status, ok: response.ok });
+  }
+  const dashboardAfterResponse = await fetch(`${baseUrl}/api/dashboard`, {
+    headers: { cookie },
+    signal: AbortSignal.timeout(300000),
+  });
+  const dashboardAfter = await dashboardAfterResponse.json();
+  const accountAfterResponse = await fetch(`${baseUrl}/api/bank-accounts`, {
+    headers: { cookie },
+    signal: AbortSignal.timeout(300000),
+  });
+  const accountsAfter = await accountAfterResponse.json();
+  const accountAfter = accountsAfter.data?.find(
     (item) => String(item._id) === String(account._id),
   );
   result.first = {
@@ -176,18 +215,61 @@ try {
     }),
   };
   result.dashboard = {
-    status: dashboardResponse.status,
-    receitas: dashboard.data?.receitas,
-    despesas: dashboard.data?.despesas,
-    saldo: dashboard.data?.saldo,
+    before: {
+      status: dashboardBeforeResponse.status,
+      receitas: dashboardBefore.data?.receitas,
+      despesas: dashboardBefore.data?.despesas,
+      saldo: dashboardBefore.data?.saldo,
+    },
+    after: {
+      status: dashboardAfterResponse.status,
+      receitas: dashboardAfter.data?.receitas,
+      despesas: dashboardAfter.data?.despesas,
+      saldo: dashboardAfter.data?.saldo,
+    },
   };
-  result.account = { saldoAtual: accountSummary?.saldoAtual };
-  console.log(JSON.stringify(result));
+  result.review = {
+    pendingBefore: pending.length,
+    reviewed,
+    pendingAfter: await Transaction.countDocuments({
+      bankAccountId: account._id,
+      revisaoClassificacao: true,
+    }),
+    accountSaldoBefore: accountBefore?.saldoAtual,
+    accountSaldoAfter: accountAfter?.saldoAtual,
+  };
 } finally {
   if (account) {
-    await Transaction.deleteMany({ bankAccountId: account._id });
-    await BankAccount.deleteOne({ _id: account._id });
+    const deletedTransactions = await Transaction.deleteMany({
+      bankAccountId: account._id,
+    });
+    const deletedAccount = await BankAccount.deleteOne({ _id: account._id });
+    cleanup = {
+      accountId: String(account._id),
+      sessionId: session ? String(session._id) : null,
+      deletedTransactions: deletedTransactions.deletedCount,
+      deletedAccount: deletedAccount.deletedCount,
+    };
   }
-  if (session) await AuthSession.deleteOne({ _id: session._id });
+  if (session) {
+    const deletedSession = await AuthSession.deleteOne({ _id: session._id });
+    cleanup = {
+      ...cleanup,
+      deletedSession: deletedSession.deletedCount,
+    };
+  }
+  if (account) {
+    cleanup = {
+      ...cleanup,
+      remainingTransactions: await Transaction.countDocuments({
+        bankAccountId: account._id,
+      }),
+      remainingAccount: await BankAccount.countDocuments({
+        _id: account._id,
+      }),
+    };
+  }
+  result.cleanup = cleanup;
+  console.log(JSON.stringify(result));
   await mongoose.disconnect();
 }

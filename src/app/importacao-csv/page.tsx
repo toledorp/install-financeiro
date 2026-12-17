@@ -34,6 +34,7 @@ type ImportRow = {
   referencia?: string;
   dataMovimento?: string;
   origem?: "CSV" | "OFX";
+  sourceRow?: number;
 };
 
 type PreviewRow = ImportRow & { line: number; error?: string };
@@ -85,6 +86,7 @@ function parseCsv(text: string): PreviewRow[] {
     );
     const item = {
       ...data,
+      sourceRow: index + 2,
       valor: parseNumber(data.valor || ""),
       referencia: data.referencia || extractBankReference(data.observacoes),
       dataMovimento: data.dataMovimento || data.dataPagamento || undefined,
@@ -132,6 +134,7 @@ function parseOfx(text: string): PreviewRow[] {
       readOfxTag(block, "MEMO") ||
       readOfxTag(block, "FITID");
     const item: ImportRow = {
+      sourceRow: index + 1,
       tipo: type === "CREDIT" || amount >= 0 ? "Receita" : "Despesa",
       descricao: description,
       valor: Math.abs(amount),
