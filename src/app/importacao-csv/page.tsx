@@ -17,7 +17,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 import { isValidCivilDate } from "@/lib/financial-date";
 import { parseMoneyInput } from "@/lib/money";
-import { extractBankReference } from "@/lib/import-review";
+import {
+  classifyImportForReview,
+  extractBankReference,
+} from "@/lib/import-review";
 
 type ImportRow = {
   tipo: string;
@@ -237,6 +240,22 @@ export default function ImportacaoCsvPage() {
       const result = await response.json();
       if (!response.ok && response.status !== 207)
         throw new Error(result.error || "Não foi possível importar o arquivo.");
+      if (response.status === 207) {
+        const duplicateText = result.duplicates?.length
+          ? `Linhas duplicadas: ${result.duplicates.join(", ")}.`
+          : "Nenhuma linha duplicada.";
+        const failureText = result.failures?.length
+          ? `Falhas: ${result.failures.map((item: { line: number; error: string }) => (item.line > 0 ? `linha ${item.line}: ${item.error}` : item.error)).join(" ")}`
+          : "Nenhuma falha.";
+        setMessage({
+          type: "error",
+          text: `Importação parcial: ${result.count ?? 0} linha(s) gravada(s). ${duplicateText} ${failureText}`,
+        });
+        setConfirmationOpen(false);
+        setPreview([]);
+        setFileName("");
+        return;
+      }
       setMessage({
         type: "success",
         text: `${result.count} lançamento(s) gravado(s). ${result.duplicates?.length ?? 0} repetido(s) ignorado(s).${result.failures?.length ? ` ${result.failures.length} falha(s).` : ""}`,
@@ -275,11 +294,13 @@ export default function ImportacaoCsvPage() {
     );
   const reviewCount = preview.filter(
     (row) =>
-      row.origem === "OFX" ||
-      (row.tipo !== "Receita" && row.tipo !== "Despesa") ||
-      /resgat|transfer|ted|doc|pix entre|emprest|estorn|reembols|aplica|investiment/i.test(
-        `${row.descricao} ${row.observacoes ?? ""}`,
-      ),
+      !row.error &&
+      classifyImportForReview({
+        descricao: row.descricao,
+        observacoes: row.observacoes,
+        tipo: row.tipo,
+        origem: row.origem,
+      }).requiresReview,
   ).length;
   return (
     <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">

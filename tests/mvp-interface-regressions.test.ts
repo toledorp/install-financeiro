@@ -37,4 +37,16 @@ test("a importação exige conta, mostra a conta na confirmação e vincula o lo
   assert.match(route, /Selecione uma conta bancária ativa antes de importar/);
   assert.match(route, /bankAccountId: String\(bankAccountId\)/);
   assert.match(route, /importFingerprint/);
+  assert.doesNotMatch(route, /from "mongodb"/);
+  assert.match(route, /isDuplicateKeyError/);
+  assert.match(route, /const existing = await FinancialTransaction\.findOne/);
+  assert.match(page, /classifyImportForReview/);
+  assert.doesNotMatch(page, /resgat\|transfer\|ted\|doc\|pix entre/);
+  assert.match(page, /Importação parcial/);
+  assert.match(route, /summary:/);
+  assert.match(
+    route,
+    /created\.length \|\| duplicates\.length \|\| failures\.length/,
+  );
+  assert.match(route, /status: 207/);
 });

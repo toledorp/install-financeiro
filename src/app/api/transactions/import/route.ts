@@ -1,5 +1,4 @@
 import mongoose from "mongoose";
-import { MongoServerError } from "mongodb";
 
 import BankAccount from "@/models/BankAccount";
 import Transaction from "@/models/Transaction";
@@ -63,6 +62,29 @@ type ImportRow = {
   origem?: "CSV" | "OFX";
   sourceRow?: number;
 };
+
+function isDuplicateKeyError(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+function importResultMessage(
+  count: number,
+  duplicates: number[],
+  failures: Array<{ line: number; error: string }>,
+) {
+  const duplicateText = duplicates.length
+    ? `Linhas duplicadas: ${duplicates.join(", ")}.`
+    : "Nenhuma linha duplicada.";
+  const failureText = failures.length
+    ? `Falhas: ${failures.map((item) => (item.line > 0 ? `linha ${item.line}: ${item.error}` : item.error)).join(" ")}`
+    : "Nenhuma falha.";
+  return `Importação parcial: ${count} linha(s) gravada(s). ${duplicateText} ${failureText}`;
+}
 
 function oppositeTransactionType(type?: string) {
   if (type === "Receita") return "Despesa";
@@ -182,6 +204,9 @@ export async function POST(request: Request) {
   if (unauthorized) return unauthorized;
   if (!isMvpFeatureEnabled("importacao")) return featureDisabledResponse();
   let body: unknown;
+  const created = [];
+  const duplicates: number[] = [];
+  const failures: Array<{ line: number; error: string }> = [];
   try {
     body = await request.json();
   } catch {
@@ -282,35 +307,34 @@ export async function POST(request: Request) {
     );
     const ownAccounts = await FinancialBankAccount.find().select("_id").lean();
     const ownAccountIds = ownAccounts.map((account) => String(account._id));
-    const created = [];
-    const duplicates: number[] = [];
-    const failures: Array<{ line: number; error: string }> = [];
     for (const [index, row] of normalizedRows.entries()) {
-      const classification = classifyImportForReview({
-        ...row,
-        origem: row.origem,
-      });
-      const importFingerprint = buildImportFingerprint({
-        bankAccountId: String(bankAccountId),
-        origem: row.origem ?? "CSV",
-        referencia: row.referencia,
-        tipo: row.tipo,
-        descricao: row.descricao,
-        valor: row.valor,
-        status: row.status,
-        dataMovimento: row.dataMovimento,
-        dataVencimento: row.dataVencimento,
-        dataPagamento: row.dataPagamento,
-        sourceRow: row.sourceRow,
-      });
-      const existing = await FinancialTransaction.findOne({ importFingerprint })
-        .select("_id")
-        .lean();
-      if (existing) {
-        duplicates.push(index + 1);
-        continue;
-      }
       try {
+        const classification = classifyImportForReview({
+          ...row,
+          origem: row.origem,
+        });
+        const importFingerprint = buildImportFingerprint({
+          bankAccountId: String(bankAccountId),
+          origem: row.origem ?? "CSV",
+          referencia: row.referencia,
+          tipo: row.tipo,
+          descricao: row.descricao,
+          valor: row.valor,
+          status: row.status,
+          dataMovimento: row.dataMovimento,
+          dataVencimento: row.dataVencimento,
+          dataPagamento: row.dataPagamento,
+          sourceRow: row.sourceRow,
+        });
+        const existing = await FinancialTransaction.findOne({
+          importFingerprint,
+        })
+          .select("_id")
+          .lean();
+        if (existing) {
+          duplicates.push(index + 1);
+          continue;
+        }
         const transaction = new Transaction({
           ...row,
           bankAccountId: String(bankAccountId),
@@ -330,7 +354,7 @@ export async function POST(request: Request) {
             line: index + 1,
             error: "Dados inválidos para esta linha.",
           });
-        } else if (error instanceof MongoServerError && error.code === 11000) {
+        } else if (isDuplicateKeyError(error)) {
           duplicates.push(index + 1);
         } else {
           failures.push({
@@ -340,15 +364,23 @@ export async function POST(request: Request) {
         }
       }
     }
-    const detectedTransfers = (
-      await Promise.all(
-        created
-          .filter((transaction) => transaction.origem === "OFX")
-          .map((transaction) =>
-            detectTransfer(transaction, String(bankAccountId), ownAccountIds),
-          ),
-      )
-    ).filter(Boolean).length;
+    let detectedTransfers = 0;
+    try {
+      detectedTransfers = (
+        await Promise.all(
+          created
+            .filter((transaction) => transaction.origem === "OFX")
+            .map((transaction) =>
+              detectTransfer(transaction, String(bankAccountId), ownAccountIds),
+            ),
+        )
+      ).filter(Boolean).length;
+    } catch {
+      failures.push({
+        line: 0,
+        error: "Falha ao concluir a análise de transferências após a gravação.",
+      });
+    }
     return Response.json(
       {
         success: failures.length === 0,
@@ -356,6 +388,11 @@ export async function POST(request: Request) {
         duplicates,
         failures,
         detectedTransfers,
+        summary: {
+          gravadas: created.length,
+          duplicadas: duplicates.length,
+          falhas: failures.length,
+        },
         message: failures.length
           ? "A importação foi parcialmente concluída; confira as linhas informadas."
           : duplicates.length
@@ -365,6 +402,26 @@ export async function POST(request: Request) {
       { status: failures.length ? 207 : 201 },
     );
   } catch (error) {
+    if (created.length || duplicates.length || failures.length) {
+      return Response.json(
+        {
+          success: false,
+          count: created.length,
+          duplicates,
+          failures: failures.length
+            ? failures
+            : [{ line: 0, error: "Falha após o início da gravação." }],
+          message: importResultMessage(
+            created.length,
+            duplicates,
+            failures.length
+              ? failures
+              : [{ line: 0, error: "Falha após o início da gravação." }],
+          ),
+        },
+        { status: 207 },
+      );
+    }
     if (error instanceof FinancialValidationError) {
       return Response.json(
         { success: false, error: error.message },
