@@ -15,6 +15,15 @@ export function isMvpFeatureEnabled(feature: MvpFeature) {
   return process.env[envByFeature[feature]]?.toLowerCase() === "true";
 }
 
+// Temporarily keeps the application open during MVP development. Set this to
+// false (or remove it) when authentication is ready for the final release.
+export function isAuthDisabled() {
+  return (
+    process.env.NODE_ENV === "development" &&
+    process.env.MVP_AUTH_DISABLED?.toLowerCase() === "true"
+  );
+}
+
 export function featureDisabledResponse() {
   return Response.json(
     { success: false, error: "Funcionalidade indisponível nesta versão." },

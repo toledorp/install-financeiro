@@ -17,6 +17,7 @@ import {
   type RateLimitStore,
 } from "@/lib/auth-rate-limit";
 import { connectDB } from "@/lib/mongodb";
+import { isAuthDisabled } from "@/lib/mvp-features";
 
 export const SESSION_COOKIE = "install_session";
 export const CSRF_COOKIE = "install_csrf";
@@ -179,6 +180,7 @@ export async function getAuthenticatedUser(request: Request | NextRequest) {
 }
 
 export async function requireAuthenticated(request: Request | NextRequest) {
+  if (isAuthDisabled()) return null;
   try {
     const session = await getSession(request);
     if (!session)

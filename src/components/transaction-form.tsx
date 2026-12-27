@@ -1,164 +1,109 @@
 "use client";
 
 import Link from "next/link";
+import BankAccountSelect from "@/components/bank-account-select";
+import CatalogSelect from "@/components/catalog-select";
+import LegacyTransactionForm from "@/components/legacy-transaction-form";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  ArrowLeft,
-  BarChart3,
-  CheckCircle2,
-  LoaderCircle,
-  RefreshCw,
-  Save,
-} from "lucide-react";
-
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { parseMoneyInput } from "@/lib/money";
-import { dateToCivilDate, isValidCivilDate } from "@/lib/financial-date";
+import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
+import { parseMoneyInput } from "@/lib/money";
+import { dateToCivilDate } from "@/lib/financial-date";
 
-type Transaction = {
-  tipo?: string | null;
-  status?: string | null;
-  descricao: string;
-  valor: number;
-  fornecedor?: string | null;
-  centroCusto?: string | null;
-  planoContas?: string | null;
-  formaPagamento?: string | null;
+type Entry = {
+  descricao?: string;
+  fornecedor?: string;
+  tipoDespesa?: string;
+  operacao?: string | null;
   observacoes?: string | null;
-  dataVencimento?: string | null;
-  dataPagamento?: string | null;
+  centroCusto?: string;
+  planoContas?: string;
+  formaPagamento?: string;
+  dataVencimento?: string;
+  dataPagamento?: string;
+  dataRecebimento?: string;
+  semana?: number;
+  totalPagar?: number;
+  totalReceber?: number;
   bankAccountId?: string | null;
-  bankAccountDestinoId?: string | null;
+  tipo?: string;
+  valor?: number;
+  status?: string;
 };
 
-type BankAccount = { _id: string; banco: string; nome: string; numero: string };
-
-const inputClass =
-  "h-10 rounded-md border-[#dfe8e2] bg-white text-[#354a3e] focus-visible:ring-[#95c3ab]/40";
-const textFields = [
-  ["descricao", "Descrição", "Descrição do lançamento"],
-  ["valor", "Valor (R$)", "0,00"],
-  ["fornecedor", "Fornecedor", "Nome do fornecedor"],
-  ["centroCusto", "Centro de custo", "Centro de custo"],
-  ["planoContas", "Plano de contas", "Conta contábil"],
-  ["formaPagamento", "Forma de pagamento", "Forma de pagamento"],
+const fields = [
+  ["descricao", "Item / Fornecedor", "text"],
+  ["tipoDespesa", "Tipo de Despesa", "text"],
+  ["centroCusto", "Centro de Custo", "text"],
+  ["operacao", "Operação", "text"],
+  ["planoContas", "Plano de Contas", "text"],
+  ["dataVencimento", "Data de Vencimento", "date"],
+  ["totalPagar", "Total a Pagar", "number"],
+  ["totalReceber", "Total a Receber", "number"],
+  ["formaPagamento", "Forma de Pagamento", "text"],
+  ["dataPagamento", "Data de Pagamento", "date"],
+  ["dataRecebimento", "Data de Recebimento", "date"],
 ] as const;
 
-function Editor({
+export default function TransactionForm({
   transactionId,
-  initial,
+  payment = false,
 }: {
   transactionId?: string;
-  initial?: Transaction;
+  payment?: boolean;
 }) {
   const router = useRouter();
-  const [tipo, setTipo] = useState<string | null>(initial?.tipo ?? null);
-  const [status, setStatus] = useState<string | null>(initial?.status ?? null);
-  const [bankAccountId, setBankAccountId] = useState(
-    String(initial?.bankAccountId ?? ""),
-  );
-  const [bankAccountDestinoId, setBankAccountDestinoId] = useState(
-    String(initial?.bankAccountDestinoId ?? ""),
-  );
-  const [accounts, setAccounts] = useState<BankAccount[]>([]);
-  const selectedAccount = accounts.find(
-    (account) => account._id === bankAccountId,
-  );
-  const [state, setState] = useState<"idle" | "loading" | "error" | "success">(
-    "idle",
-  );
-  const [errorMessage, setErrorMessage] = useState("");
-  const submitting = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const request = useRef<AbortController | null>(null);
-  const dateValue = (value: string | null | undefined) => {
-    if (!value) return "";
-    try {
-      return dateToCivilDate(value);
-    } catch {
-      return "";
-    }
-  };
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-      request.current?.abort();
-    },
-    [],
-  );
+  const [entry, setEntry] = useState<Entry | null>(transactionId ? null : {});
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [legacy, setLegacy] = useState(false);
 
   useEffect(() => {
+    if (!transactionId) return;
     const controller = new AbortController();
-    apiFetch("/api/bank-accounts", {
-      cache: "no-store",
+    apiFetch(`/api/transactions/${encodeURIComponent(transactionId)}`, {
       signal: controller.signal,
     })
-      .then((response) => response.json())
-      .then((result) => {
-        if (result.success && Array.isArray(result.data))
-          setAccounts(result.data);
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok || !result.success)
+          throw new Error(result.error || "Erro ao carregar lançamento.");
+        setEntry(result.data);
       })
-      .catch(() => undefined);
+      .catch((reason) => {
+        if (!controller.signal.aborted) setError(reason.message);
+      });
     return () => controller.abort();
-  }, []);
+  }, [transactionId]);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const descricao = String(data.get("descricao") ?? "").trim();
-    let valor = Number.NaN;
+    if (saving) return;
+    const data = new FormData(event.currentTarget);
     try {
-      valor = parseMoneyInput(
-        (form.elements.namedItem("valor") as HTMLInputElement).value,
-      );
-    } catch {
-      valor = Number.NaN;
-    }
-    if (!descricao || !Number.isFinite(valor)) {
-      setErrorMessage("Informe uma descrição e um valor válidos.");
-      setState("error");
-      return;
-    }
-    const optionalValue = (name: string) =>
-      String(data.get(name) ?? "").trim() || null;
-    const dataVencimento = optionalValue("dataVencimento");
-    const dataPagamento = optionalValue("dataPagamento");
-    if (
-      (dataVencimento && !isValidCivilDate(dataVencimento)) ||
-      (dataPagamento && !isValidCivilDate(dataPagamento))
-    ) {
-      setErrorMessage("Informe datas financeiras válidas.");
-      setState("error");
-      return;
-    }
-    if (status === "Pago" && !dataPagamento) {
-      setErrorMessage(
-        "Informe a data de pagamento ou recebimento para lançamentos pagos.",
-      );
-      setState("error");
-      return;
-    }
-    submitting.current = true;
-    setState("loading");
-    setErrorMessage("");
-    const controller = new AbortController();
-    request.current = controller;
-    try {
+      const value = (key: string) => String(data.get(key) ?? "").trim();
+      const money = (key: string) =>
+        value(key) ? parseMoneyInput(value(key)) : 0;
+      if (!data.has("bankAccountId")) throw new Error("Recarregue as contas bancárias antes de salvar.");
+      const payload = {
+        descricao: value("descricao"),
+        tipoDespesa: value("tipoDespesa"),
+        operacao: String(data.get("operacao") ?? ""),
+        observacoes: String(data.get("observacoes") ?? ""),
+        centroCusto: value("centroCusto"),
+        planoContas: value("planoContas"),
+        dataVencimento: value("dataVencimento") || null,
+        dataPagamento: value("dataPagamento") || null,
+        ...(data.has("dataRecebimento") ? { dataRecebimento: value("dataRecebimento") || null } : {}),
+        formaPagamento: value("formaPagamento"),
+        totalPagar: money("totalPagar"),
+        ...(data.has("totalReceber") ? { totalReceber: money("totalReceber") } : {}),
+        bankAccountId: value("bankAccountId") || null,
+        semana: Number(value("semana")),
+        status: value("status"),
+      };
+      setSaving(true);
+      setError("");
       const response = await apiFetch(
         transactionId
           ? `/api/transactions/${encodeURIComponent(transactionId)}`
@@ -166,427 +111,136 @@ function Editor({
         {
           method: transactionId ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            tipo,
-            status,
-            descricao,
-            valor,
-            fornecedor: optionalValue("fornecedor"),
-            centroCusto: optionalValue("centroCusto"),
-            planoContas: optionalValue("planoContas"),
-            formaPagamento: optionalValue("formaPagamento"),
-            dataVencimento,
-            dataPagamento,
-            observacoes: optionalValue("observacoes"),
-            bankAccountId: bankAccountId || null,
-            bankAccountDestinoId: bankAccountDestinoId || null,
-          }),
+          body: JSON.stringify(payload),
         },
       );
       const result = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok || !result.success) {
-        throw new Error(
-          typeof result.error === "string"
-            ? result.error
-            : "Não foi possível salvar o lançamento.",
-        );
-      }
-      setState("success");
-      timer.current = setTimeout(() => router.push("/lancamentos"), 1200);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível salvar o lançamento.",
+      if (!response.ok || !result.success)
+        throw new Error(result.error || "Erro ao salvar lançamento.");
+      router.push("/lancamentos");
+      router.refresh();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Erro ao salvar lançamento.",
       );
-      setState("error");
-      submitting.current = false;
+      setSaving(false);
     }
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <fieldset
-        disabled={state === "loading" || state === "success"}
-        className="grid min-w-0 gap-5 sm:grid-cols-2"
-      >
-        {[
-          {
-            id: "tipo",
-            label: "Tipo",
-            value: tipo,
-            change: setTipo,
-            options: [
-              ["Receita", "Receita"],
-              ["Despesa", "Despesa"],
-            ],
-          },
-          {
-            id: "status",
-            label: "Status",
-            value: status,
-            change: setStatus,
-            options: [
-              ["Pago", "Pago"],
-              ["Aberto", "Aberto"],
-              ["Vencido", "Vencido"],
-            ],
-          },
-        ].map((field) => (
-          <div key={field.id} className="space-y-2">
-            <label
-              htmlFor={field.id}
-              className="text-[13px] font-medium text-[#52675b]"
-            >
-              {field.label}
-            </label>
-            <Select
-              value={field.value}
-              onValueChange={(value) =>
-                field.change(value === "__empty" ? null : value)
-              }
-              disabled={state === "loading" || state === "success"}
-            >
-              <SelectTrigger id={field.id} className={`${inputClass} w-full`}>
-                <SelectValue
-                  placeholder={`Selecione ${field.id === "tipo" ? "o tipo" : "o status"}`}
-                />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__empty">Não informado</SelectItem>
-                {field.options.map(([value, label]) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ))}
-        <div className="space-y-2 sm:col-span-2">
-          <label
-            htmlFor="bankAccountId"
-            className="text-[13px] font-medium text-[#52675b]"
-          >
-            Conta bancária
-          </label>
-          <Select
-            value={bankAccountId || "__empty"}
-            onValueChange={(value) =>
-              setBankAccountId(value === "__empty" ? "" : (value ?? ""))
-            }
-          >
-            <SelectTrigger
-              id="bankAccountId"
-              className={`${inputClass} w-full`}
-            >
-              <span className="flex-1 truncate text-left">
-                {selectedAccount
-                  ? `${selectedAccount.banco} · ${selectedAccount.nome} · ${selectedAccount.numero}`
-                  : "Selecione a conta bancária"}
-              </span>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__empty">Não informado</SelectItem>
-              {accounts.map((account) => (
-                <SelectItem key={account._id} value={account._id}>
-                  {account.banco} · {account.nome} · {account.numero}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {accounts.length === 0 && (
-            <p className="text-xs text-[#87958d]">
-              Cadastre uma conta em Contas bancárias para vinculá-la ao
-              lançamento.
-            </p>
-          )}
-        </div>
-        {false && tipo === "Transferencia" && (
-          <div className="space-y-2 sm:col-span-2">
-            <label
-              htmlFor="bankAccountDestinoId"
-              className="text-[13px] font-medium text-[#52675b]"
-            >
-              Conta de destino
-            </label>
-            <Select
-              value={bankAccountDestinoId || "__empty"}
-              onValueChange={(value) =>
-                setBankAccountDestinoId(
-                  value === "__empty" ? "" : (value ?? ""),
-                )
-              }
-            >
-              <SelectTrigger
-                id="bankAccountDestinoId"
-                className={`${inputClass} w-full`}
-              >
-                <SelectValue placeholder="Selecione a conta de destino" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__empty">
-                  Selecione a conta de destino
-                </SelectItem>
-                {accounts
-                  .filter((account) => account._id !== bankAccountId)
-                  .map((account) => (
-                    <SelectItem key={account._id} value={account._id}>
-                      {account.banco} · {account.nome} · {account.numero}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-[#87958d]">
-              A transferência será registrada entre duas contas próprias e não
-              entrará como receita ou despesa.
-            </p>
-          </div>
-        )}
-        {textFields.map(([name, label, placeholder]) => (
-          <div
-            key={name}
-            className={`space-y-2 ${name === "descricao" || name === "formaPagamento" ? "sm:col-span-2" : ""}`}
-          >
-            <label
-              htmlFor={name}
-              className="text-[13px] font-medium text-[#52675b]"
-            >
-              {label}
-              {(name === "descricao" || name === "valor") && (
-                <span className="ml-1 text-[#a85343]" aria-hidden="true">
-                  *
-                </span>
-              )}
-            </label>
-            <Input
-              id={name}
-              name={name}
-              defaultValue={initial?.[name] ?? ""}
-              required={name === "descricao" || name === "valor"}
-              type={name === "valor" ? "number" : "text"}
-              step={name === "valor" ? "0.01" : undefined}
-              maxLength={name === "descricao" ? 500 : undefined}
-              className={inputClass}
-              placeholder={placeholder}
-            />
-          </div>
-        ))}
-        {[
-          ["dataVencimento", "Data de vencimento"],
-          [
-            "dataPagamento",
-            tipo === "Receita" ? "Data de recebimento" : "Data de pagamento",
-          ],
-        ].map(([name, label]) => (
-          <div key={name} className="space-y-2">
-            <label
-              htmlFor={name}
-              className="text-[13px] font-medium text-[#52675b]"
-            >
-              {label}
-            </label>
-            <Input
-              id={name}
-              name={name}
-              type="date"
-              defaultValue={dateValue(
-                initial?.[name as "dataVencimento" | "dataPagamento"],
-              )}
-              className={inputClass}
-            />
-          </div>
-        ))}
-        <div className="space-y-2 sm:col-span-2">
-          <label
-            htmlFor="observacoes"
-            className="text-[13px] font-medium text-[#52675b]"
-          >
-            Observações
-          </label>
-          <Textarea
-            id="observacoes"
-            name="observacoes"
-            defaultValue={initial?.observacoes ?? ""}
-            rows={4}
-            className="min-h-24 rounded-md border-[#dfe8e2] bg-white text-[#354a3e] focus-visible:ring-[#95c3ab]/40"
-            placeholder="Observações sobre o lançamento"
-          />
-        </div>
-      </fieldset>
-      {state === "error" && (
-        <p role="alert" className="text-sm text-[#a85343]">
-          {errorMessage}
-        </p>
-      )}
-      {state === "success" && (
-        <p
-          role="status"
-          className="flex items-center gap-2 text-sm text-[#25815e]"
-        >
-          <CheckCircle2 className="size-4" />
-          Lançamento {transactionId ? "atualizado" : "salvo"} com sucesso.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#edf1ee] pt-5">
-        <Link
-          href="/lancamentos"
-          className="px-3 py-2 text-sm font-medium text-[#718078] hover:text-[#354a3e]"
-        >
-          Cancelar
-        </Link>
-        <Button
-          type="submit"
-          disabled={state === "loading" || state === "success"}
-          className="h-10 rounded-md bg-[#205b4f] px-4 text-white hover:bg-[#174b3f]"
-        >
-          {state === "loading" ? (
-            <>
-              <LoaderCircle className="animate-spin" /> Salvando...
-            </>
-          ) : (
-            <>
-              <Save /> Salvar lançamento
-            </>
-          )}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-export default function TransactionForm({
-  transactionId,
-}: {
-  transactionId?: string;
-}) {
-  const [load, setLoad] = useState<
-    | { status: "loading" }
-    | { status: "error"; message: string }
-    | { status: "success"; data: Transaction }
-  >({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!transactionId) return;
-    const controller = new AbortController();
-    async function loadTransaction() {
+  const defaultValue = (name: (typeof fields)[number][0]) => {
+    if (!entry) return "";
+    if (name === "totalPagar")
+      return (
+        entry.totalPagar ?? (entry.tipo === "Despesa" ? entry.valor : "") ?? ""
+      );
+    if (name === "totalReceber") return entry.totalReceber ?? (entry.tipo === "Receita" ? entry.valor : "") ?? "";
+    const value = entry[name];
+    if ((name === "dataVencimento" || name === "dataPagamento" || name === "dataRecebimento") && value) {
       try {
-        const response = await apiFetch(
-          `/api/transactions/${encodeURIComponent(transactionId!)}`,
-          { cache: "no-store", signal: controller.signal },
-        );
-        const result = await response.json();
-        if (!response.ok || !result.success || !result.data)
-          throw new Error(
-            typeof result.error === "string"
-              ? result.error
-              : "Não foi possível carregar o lançamento.",
-          );
-        if (!controller.signal.aborted)
-          setLoad({ status: "success", data: result.data });
-      } catch (error) {
-        if (!controller.signal.aborted)
-          setLoad({
-            status: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Não foi possível carregar o lançamento.",
-          });
+        return dateToCivilDate(String(value));
+      } catch {
+        return "";
       }
     }
-    void loadTransaction();
-    return () => controller.abort();
-  }, [transactionId, attempt]);
+    return value ?? (name === "descricao" ? entry.fornecedor : "") ?? "";
+  };
+
+  if (legacy || (transactionId && entry && entry.totalPagar == null && entry.totalReceber == null)) return <LegacyTransactionForm transactionId={transactionId} />;
 
   return (
-    <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
-      <header className="border-b border-[#e9eeeb] bg-white">
-        <div className="mx-auto flex h-[68px] max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-7 lg:px-9">
-          <Link
-            href="/"
-            className="flex min-w-0 items-center gap-3"
-            aria-label="INSTALL Central Financeira - dashboard"
-          >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#205b4f] text-white">
-              <BarChart3 className="size-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-[#203c35]">
-                INSTALL
-              </span>
-              <span className="block text-[11px] text-[#87938e]">
-                Central Financeira
-              </span>
-            </span>
-          </Link>
-          <Link
-            href="/lancamentos"
-            className="flex items-center gap-2 text-xs font-medium text-[#55796a] hover:text-[#205b4f]"
-          >
-            <ArrowLeft className="size-4" /> Lançamentos
-          </Link>
-        </div>
-      </header>
-      <main className="mx-auto max-w-[1000px] px-4 py-8 sm:px-7 lg:py-10">
-        <div className="mb-7">
-          <p className="mb-2 text-[11px] font-semibold text-[#398162]">
-            FINANCEIRO / LANÇAMENTOS
-          </p>
-          <h1 className="text-[26px] leading-tight font-semibold text-[#263b33]">
-            {transactionId ? "Editar lançamento" : "Novo lançamento"}
-          </h1>
-          <p className="mt-2 text-[13px] text-[#718078]">
-            {transactionId
-              ? "Atualize os dados da movimentação financeira."
-              : "Registre uma movimentação financeira."}
-          </p>
-        </div>
-        <Card className="gap-0 rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0">
-          <div className="border-b border-[#edf1ee] px-5 py-5 sm:px-6">
-            <h2 className="text-[15px] font-semibold">Dados do lançamento</h2>
-            <p className="mt-1 text-xs text-[#87958d]">
-              Campos com * são obrigatórios
-            </p>
-          </div>
-          <CardContent className="p-5 sm:p-6">
-            {transactionId && load.status === "loading" ? (
-              <div
-                role="status"
-                className="flex min-h-48 items-center justify-center gap-2 text-sm text-[#718078]"
-              >
-                <LoaderCircle className="size-4 animate-spin" /> Carregando
-                lançamento...
-              </div>
-            ) : transactionId && load.status === "error" ? (
-              <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
-                <p role="alert" className="text-sm text-[#a85343]">
-                  {load.message}
-                </p>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setLoad({ status: "loading" });
-                    setAttempt((value) => value + 1);
-                  }}
-                >
-                  <RefreshCw /> Tentar novamente
-                </Button>
-              </div>
-            ) : (
-              <Editor
-                key={transactionId ?? "new"}
-                transactionId={transactionId}
-                initial={load.status === "success" ? load.data : undefined}
+    <main className="mx-auto max-w-4xl px-4 py-10 text-[#293d35]">
+      <Link href="/lancamentos" className="text-sm text-[#35785b]">
+        ← Lançamentos
+      </Link>
+      <h1 className="my-6 text-2xl font-semibold">
+        {transactionId ? "Editar lançamento" : "Novo lançamento"}
+      </h1>
+      {!transactionId && <button type="button" onClick={() => setLegacy(true)}>Outros tipos de lançamento, incluindo transferências</button>}
+      {entry && (
+        <form
+          onSubmit={submit}
+          className="grid gap-5 rounded-lg border bg-white p-6 sm:grid-cols-2"
+        >
+          {payment && <BankAccountSelect initialId={entry.bankAccountId} className="sm:col-span-2" />}
+          {fields.filter(([name]) => !payment || (name !== "totalReceber" && name !== "dataRecebimento")).map(([name, label, type]) => name === "centroCusto" || name === "planoContas" ? (
+            <CatalogSelect key={name} name={name} label={label} endpoint={name === "centroCusto" ? "/api/cost-centers" : "/api/chart-accounts"} initialValue={String(defaultValue(name))} />
+          ) : (
+            <label key={name} className={`grid gap-2 text-sm font-medium ${payment && name === "descricao" ? "sm:col-span-2" : ""}`}>
+              {label}
+              {name === "descricao" && " *"}
+              <input
+                className="h-10 rounded-md border px-3"
+                name={name}
+                type={type}
+                required={name === "descricao"}
+                min={type === "number" ? "0" : undefined}
+                step={type === "number" ? "0.01" : undefined}
+                defaultValue={defaultValue(name)}
+                maxLength={name === "descricao" ? 500 : undefined}
               />
-            )}
-          </CardContent>
-        </Card>
-      </main>
-    </div>
+            </label>
+          ))}
+          {!payment && <BankAccountSelect initialId={entry.bankAccountId} />}
+          <label className="grid gap-2 text-sm font-medium">
+            Semana *
+            <select
+              name="semana"
+              required
+              defaultValue={entry.semana ?? ""}
+              className="h-10 rounded-md border px-3"
+            >
+              <option value="">Selecione</option>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm font-medium">
+            Situação *
+            <select
+              name="status"
+              required
+              defaultValue={
+                entry.status === "Vencido"
+                  ? "Atrasado"
+                  : entry.status === "Pago"
+                    ? "Pago"
+                    : ""
+              }
+              className="h-10 rounded-md border px-3"
+            >
+              <option value="">Selecione</option>
+              <option value="Atrasado">Atrasado</option>
+              <option value="Pago">Pago</option>
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm font-medium sm:col-span-2">
+            Observação
+            <textarea className="min-h-24 rounded-md border p-3" name="observacoes" defaultValue={entry.observacoes ?? ""} />
+          </label>
+          {error && (
+            <p role="alert" className="text-sm text-red-700 sm:col-span-2">
+              {error}
+            </p>
+          )}
+          <div className="flex justify-end gap-4 sm:col-span-2">
+            <Link href="/lancamentos">Cancelar</Link>
+            <button
+              disabled={saving}
+              className="rounded bg-[#205b4f] px-4 py-2 text-white"
+            >
+              {saving ? "Salvando..." : "Salvar lançamento"}
+            </button>
+          </div>
+        </form>
+      )}
+      {!entry && (
+        <p role={error ? "alert" : "status"}>
+          {error || "Carregando lançamento..."}
+        </p>
+      )}
+    </main>
   );
 }

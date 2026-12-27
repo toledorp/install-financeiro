@@ -1,540 +1,375 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  BarChart3,
-  CheckCircle2,
-  LoaderCircle,
-  Pencil,
-  Plus,
-  ReceiptText,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
-
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useState } from "react";
+import { Upload } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { fromCents, sumCents, toCents } from "@/lib/money";
+import { dateToCivilDate } from "@/lib/financial-date";
 
-type Transaction = {
+type Entry = {
   _id: string;
-  tipo?: string;
   descricao: string;
-  centroCusto?: string;
-  valor: number;
-  status?: string;
-  createdAt: string;
   revisaoClassificacao?: boolean;
   revisaoClassificacaoMotivo?: string;
+  tipoDespesa?: string;
+  centroCusto?: string;
+  operacao?: string;
+  planoContas?: string;
+  dataVencimento?: string;
+  dataPagamento?: string;
+  dataRecebimento?: string;
+  totalPagar?: number;
+  totalReceber?: number;
+  formaPagamento?: string;
+  semana?: number;
+  status?: string;
+  tipo?: string;
+  valor: number;
 };
-
-type State =
-  | { status: "loading" }
-  | { status: "error"; message: string }
-  | { status: "success"; transactions: Transaction[] };
-
 const currency = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
-
-const dateFormatter = new Intl.DateTimeFormat("pt-BR");
-
-function formatDate(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
-}
+const date = (value?: string) => {
+  if (!value) return "—";
+  try {
+    return dateToCivilDate(value).split("-").reverse().join("/");
+  } catch {
+    return "—";
+  }
+};
+const payable = (item: Entry) =>
+  item.totalPagar ?? (item.tipo === "Despesa" ? item.valor : 0);
+const receivable = (item: Entry) =>
+  item.totalReceber ?? (item.tipo === "Receita" ? item.valor : 0);
+const paid = (item: Entry) => Boolean(item.dataPagamento);
+const received = (item: Entry) => Boolean(item.totalReceber != null ? item.dataRecebimento : item.dataPagamento);
+const amount = (items: Entry[], get: (item: Entry) => number) =>
+  currency.format(fromCents(sumCents(items.map((item) => toCents(get(item))))));
+const financialDate = (item: Entry) =>
+  item.status === "Pago"
+    ? item.totalReceber != null
+      ? item.dataRecebimento
+      : item.dataPagamento
+    : item.dataVencimento;
 
 export default function LancamentosPage() {
-  const router = useRouter();
-  const [state, setState] = useState<State>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
-  const [selected, setSelected] = useState<Transaction | null>(null);
+  const [items, setItems] = useState<Entry[] | null>(null);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<Entry | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
-  const [deleteSuccess, setDeleteSuccess] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
-  const [reviewMessage, setReviewMessage] = useState("");
-  const deleteRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => () => deleteRequest.current?.abort(), []);
-
-  async function deleteTransaction() {
-    if (!selected || deleteRequest.current) return;
-    const controller = new AbortController();
-    deleteRequest.current = controller;
-    setDeleting(true);
-    setDeleteError("");
-    try {
-      const response = await apiFetch(
-        `/api/transactions/${encodeURIComponent(selected._id)}`,
-        {
-          method: "DELETE",
-          signal: controller.signal,
-        },
-      );
-      const result = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok || !result.success) {
-        throw new Error(
-          typeof result.error === "string"
-            ? result.error
-            : "Não foi possível excluir o lançamento.",
-        );
-      }
-      setState((current) =>
-        current.status === "success"
-          ? {
-              ...current,
-              transactions: current.transactions.filter(
-                (transaction) => transaction._id !== selected._id,
-              ),
-            }
-          : current,
-      );
-      setSelected(null);
-      setDeleteSuccess(true);
-      router.replace("/lancamentos");
-      router.refresh();
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setDeleteError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível excluir o lançamento.",
-        );
-    } finally {
-      if (!controller.signal.aborted) setDeleting(false);
-      if (deleteRequest.current === controller) deleteRequest.current = null;
-    }
-  }
-
-  async function completeReview(transaction: Transaction) {
-    if (reviewingId) return;
-    setReviewingId(transaction._id);
-    setReviewMessage("");
-    try {
-      const response = await apiFetch(
-        `/api/transactions/${encodeURIComponent(transaction._id)}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            revisaoClassificacao: false,
-            revisaoClassificacaoMotivo: null,
-            revisaoClassificacaoEm: new Date().toISOString(),
-          }),
-        },
-      );
-      const result = await response.json();
-      if (!response.ok || !result.success)
-        throw new Error(result.error || "Não foi possível concluir a revisão.");
-      setState((current) =>
-        current.status === "success"
-          ? {
-              ...current,
-              transactions: current.transactions.map((item) =>
-                item._id === transaction._id
-                  ? {
-                      ...item,
-                      revisaoClassificacao: false,
-                      revisaoClassificacaoMotivo: undefined,
-                    }
-                  : item,
-              ),
-            }
-          : current,
-      );
-      setReviewMessage(
-        "Revisão concluída; dashboard e indicadores serão recalculados.",
-      );
-    } catch (error) {
-      setReviewMessage(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível concluir a revisão.",
-      );
-    } finally {
-      setReviewingId(null);
-    }
-  }
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [entryType, setEntryType] = useState<"ambos" | "pagamento" | "recebimento">("ambos");
 
   useEffect(() => {
     const controller = new AbortController();
-
-    async function loadTransactions() {
-      try {
-        const response = await apiFetch("/api/transactions", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
+    apiFetch("/api/transactions", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
         const result = await response.json();
-
-        if (!response.ok || !result.success || !Array.isArray(result.data)) {
-          throw new Error(
-            result.error || "Não foi possível carregar os lançamentos.",
-          );
-        }
-
-        setState({ status: "success", transactions: result.data });
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setState({
-            status: "error",
-            message:
-              error instanceof Error
-                ? error.message
-                : "Não foi possível carregar os lançamentos.",
-          });
-        }
-      }
-    }
-
-    void loadTransactions();
+        if (!response.ok || !result.success)
+          throw new Error(result.error || "Erro ao carregar lançamentos.");
+        setItems(result.data);
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setError(reason.message);
+      });
     return () => controller.abort();
-  }, [attempt]);
+  }, []);
 
+  const visibleItems = items?.filter((item) => {
+    if (entryType === "pagamento" && item.tipo === "Receita") return false;
+    if (entryType === "recebimento" && item.tipo !== "Receita") return false;
+    if (!dateFrom && !dateTo) return true;
+    const value = financialDate(item);
+    if (!value) return false;
+    let normalized: string;
+    try {
+      normalized = dateToCivilDate(value);
+    } catch {
+      return false;
+    }
+    return (!dateFrom || normalized >= dateFrom) && (!dateTo || normalized <= dateTo);
+  });
+
+  async function remove() {
+    if (!selected || deleting) return;
+    setDeleting(true);
+    setError("");
+    try {
+      const response = await apiFetch(
+        `/api/transactions/${encodeURIComponent(selected._id)}`,
+        { method: "DELETE" },
+      );
+      const result = await response.json();
+      if (!response.ok || !result.success)
+        throw new Error(result.error || "Erro ao excluir lançamento.");
+      setItems(
+        (current) =>
+          current?.filter((item) => item._id !== selected._id) ?? null,
+      );
+      setSelected(null);
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "Erro ao excluir lançamento.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+  async function completeReview(item: Entry) {
+    if (reviewingId) return;
+    setReviewingId(item._id);
+    setError("");
+    try {
+      const response = await apiFetch(`/api/transactions/${encodeURIComponent(item._id)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revisaoClassificacao: false, revisaoClassificacaoMotivo: null, revisaoClassificacaoEm: new Date().toISOString() }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Falha ao concluir revisão.");
+      setItems((current) => current?.map((entry) => entry._id === item._id ? { ...entry, revisaoClassificacao: false } : entry) ?? null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Falha ao concluir revisão.");
+    } finally { setReviewingId(null); }
+  }
+  const headings = [
+    "Item / Fornecedor",
+    "Tipo de Despesa",
+    "Centro de Custo",
+    "Plano de Contas",
+    "Data de Vencimento",
+    "Total a Pagar",
+    "Total a Receber",
+    "Forma de Pagamento",
+    "Data de Pagamento",
+    "Data de Recebimento",
+    "Semana",
+    "Situação",
+    "Ações",
+  ];
   return (
-    <div className="min-h-screen bg-[#f7f9f8] text-[#293d35]">
-      <header className="border-b border-[#e9eeeb] bg-white">
-        <div className="mx-auto flex h-[68px] max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-7 lg:px-9">
+    <main className="mx-auto max-w-[1600px] px-4 py-10 text-[#293d35]">
+      <Link href="/" className="text-sm text-[#35785b]">
+        ← Dashboard
+      </Link>
+      <div className="my-6 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Lançamentos</h1>
+        <div className="flex flex-wrap gap-3">
           <Link
-            href="/"
-            className="flex min-w-0 items-center gap-3"
-            aria-label="INSTALL Central Financeira - dashboard"
+            href="/importacao-csv"
+            className="inline-flex items-center gap-2 rounded border border-[#205b4f] px-4 py-2 text-[#205b4f]"
           >
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-[#205b4f] text-white">
-              <BarChart3 className="size-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-bold text-[#203c35]">
-                INSTALL
-              </span>
-              <span className="block text-[11px] text-[#87938e]">
-                Central Financeira
-              </span>
-            </span>
+            <Upload className="size-4" />
+            Importar planilha
           </Link>
           <Link
-            href="/"
-            className="flex items-center gap-2 text-xs font-medium text-[#55796a] hover:text-[#205b4f]"
+            href="/lancamentos/pagamentos"
+            className="rounded bg-[#205b4f] px-4 py-2 text-white"
           >
-            <ArrowLeft className="size-4" /> Dashboard
+            Novo pagamento
           </Link>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1400px] px-4 py-8 sm:px-7 lg:px-9 lg:py-10">
-        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="mb-2 text-[11px] font-semibold text-[#398162]">
-              FINANCEIRO
-            </p>
-            <h1 className="text-[26px] leading-tight font-semibold text-[#263b33]">
-              Lançamentos
-            </h1>
-            <p className="mt-2 text-[13px] text-[#718078]">
-              Acompanhe os lançamentos financeiros da sua empresa.
-            </p>
-          </div>
           <Link
-            href="/lancamentos/novo"
-            className="inline-flex h-10 items-center gap-2 rounded-md bg-[#205b4f] px-4 text-sm font-medium text-white hover:bg-[#174b3f]"
+            href="/lancamentos/recebimentos/novo"
+            className="rounded border border-[#205b4f] px-4 py-2 text-[#205b4f]"
           >
-            <Plus className="size-4" /> Novo lançamento
+            Novo recebimento
           </Link>
         </div>
-
-        {deleteSuccess && (
-          <p
-            role="status"
-            className="mb-5 flex items-center gap-2 text-sm text-[#25815e]"
-          >
-            <CheckCircle2 className="size-4" /> Lançamento excluído com sucesso.
-          </p>
-        )}
-        {state.status === "success" && (
-          <Card className="mb-6 gap-0 rounded-lg border border-[#eadfbe] bg-[#fffdf5] py-0 ring-0">
-            <div className="border-b border-[#f0e8ce] px-5 py-5 sm:px-6">
-              <h2 className="text-[15px] font-semibold text-[#6f5b27]">
-                Pendentes de revisão (
-                {
-                  state.transactions.filter((item) => item.revisaoClassificacao)
-                    .length
-                }
-                )
-              </h2>
-              <p className="mt-1 text-xs text-[#8d7a46]">
-                Edite o tipo e as contas quando necessário. Só conclua após
-                confirmar a natureza financeira.
-              </p>
-              {reviewMessage && (
-                <p role="status" className="mt-2 text-xs text-[#35785b]">
-                  {reviewMessage}
-                </p>
-              )}
-            </div>
-            <CardContent className="p-0">
-              {state.transactions
-                .filter((item) => item.revisaoClassificacao)
-                .map((transaction) => (
-                  <div
-                    key={transaction._id}
-                    className="flex flex-wrap items-center justify-between gap-3 border-b border-[#f0e8ce] px-5 py-4 last:border-b-0 sm:px-6"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#4f4325]">
-                        {transaction.descricao}
-                      </p>
-                      <p className="mt-1 text-xs text-[#8d7a46]">
-                        {transaction.tipo} ·{" "}
-                        {currency.format(transaction.valor)}
-                      </p>
-                      {transaction.revisaoClassificacaoMotivo && (
-                        <p className="mt-1 text-xs text-[#8d7a46]">
-                          {transaction.revisaoClassificacaoMotivo}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex gap-2">
-                      <Link
-                        href={`/lancamentos/${encodeURIComponent(transaction._id)}/editar`}
-                        className="inline-flex h-8 items-center rounded-md border border-[#dfe8e2] px-2.5 text-xs font-medium text-[#35785b]"
-                      >
-                        Editar classificação
-                      </Link>
-                      <Button
-                        size="sm"
-                        onClick={() => void completeReview(transaction)}
-                        disabled={reviewingId !== null}
-                        className="bg-[#8b742f] hover:bg-[#735f24]"
-                      >
-                        Concluir revisão
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-            </CardContent>
-          </Card>
-        )}
-        <Card className="gap-0 rounded-lg border border-[#e7ece9] py-0 shadow-[0_2px_8px_rgba(27,54,43,0.025)] ring-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf1ee] px-5 py-5 sm:px-6">
-            <div>
-              <h2 className="text-[15px] font-semibold">
-                Todos os lançamentos
-              </h2>
-              <p className="mt-1 text-xs text-[#87958d]">
-                Ordenados pelos mais recentes
-              </p>
-            </div>
-            {state.status === "success" && (
-              <Badge
-                variant="outline"
-                className="rounded-md border-[#e5ebe7] text-[#718078]"
-              >
-                {state.transactions.length}{" "}
-                {state.transactions.length === 1 ? "lançamento" : "lançamentos"}
-              </Badge>
-            )}
-          </div>
-          <CardContent className="p-0">
-            {state.status === "loading" && (
-              <div
-                role="status"
-                className="flex min-h-48 items-center justify-center gap-2 px-6 text-sm text-[#718078]"
-              >
-                <RefreshCw className="size-4 animate-spin" /> Carregando
-                lançamentos...
-              </div>
-            )}
-            {state.status === "error" && (
-              <div
-                role="alert"
-                className="flex min-h-48 flex-col items-center justify-center gap-3 px-6 text-center"
-              >
-                <p className="text-sm font-medium text-[#a85343]">
-                  {state.message}
-                </p>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setState({ status: "loading" });
-                    setAttempt((value) => value + 1);
-                  }}
-                  className="border-[#dfe8e2] text-[#35785b]"
-                >
-                  <RefreshCw /> Tentar novamente
-                </Button>
-              </div>
-            )}
-            {state.status === "success" && state.transactions.length === 0 && (
-              <div className="flex min-h-48 flex-col items-center justify-center gap-2 px-6 text-center">
-                <ReceiptText className="size-6 text-[#a4b5aa]" />
-                <p className="text-sm font-medium text-[#52675b]">
-                  Nenhum lançamento encontrado
-                </p>
-              </div>
-            )}
-            {state.status === "success" && state.transactions.length > 0 && (
-              <Table className="min-w-[760px]">
-                <TableHeader className="bg-[#fafbfa]">
-                  <TableRow className="border-[#edf1ee] hover:bg-transparent">
-                    <TableHead className="px-6 text-xs text-[#87958d]">
-                      Tipo
-                    </TableHead>
-                    <TableHead className="px-4 text-xs text-[#87958d]">
-                      Descrição
-                    </TableHead>
-                    <TableHead className="px-4 text-xs text-[#87958d]">
-                      Centro de Custo
-                    </TableHead>
-                    <TableHead className="px-4 text-right text-xs text-[#87958d]">
-                      Valor
-                    </TableHead>
-                    <TableHead className="px-4 text-xs text-[#87958d]">
-                      Status
-                    </TableHead>
-                    <TableHead className="px-6 text-xs text-[#87958d]">
-                      Data de criação
-                    </TableHead>
-                    <TableHead className="px-6 text-right text-xs text-[#87958d]">
-                      Ações
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {state.transactions.map((transaction) => (
-                    <TableRow
-                      key={transaction._id}
-                      className="border-[#f0f3f1]"
-                    >
-                      <TableCell className="px-6 py-4 text-[#61746a]">
-                        {transaction.tipo || "—"}
-                      </TableCell>
-                      <TableCell
-                        className="max-w-[280px] truncate px-4 py-4 font-medium text-[#354a3e]"
-                        title={transaction.descricao}
-                      >
-                        {transaction.descricao}
-                      </TableCell>
-                      <TableCell className="px-4 py-4 text-[#718078]">
-                        {transaction.centroCusto || "—"}
-                      </TableCell>
-                      <TableCell className="px-4 py-4 text-right font-semibold tabular-nums text-[#354a3e]">
-                        {currency.format(transaction.valor)}
-                      </TableCell>
-                      <TableCell className="px-4 py-4">
-                        {transaction.status ? (
-                          <Badge
-                            className={`rounded-md px-2 font-medium ${transaction.status === "Pago" ? "bg-[#edf6f0] text-[#498362]" : transaction.status === "Vencido" ? "bg-[#fbeeea] text-[#b76552]" : "bg-[#faf3e4] text-[#9b792f]"}`}
-                          >
-                            {transaction.status}
-                          </Badge>
-                        ) : (
-                          "—"
-                        )}
-                      </TableCell>
-                      <TableCell className="px-6 py-4 text-[#718078]">
-                        {formatDate(transaction.createdAt)}
-                      </TableCell>
-                      <TableCell className="px-6 py-4">
-                        <div className="flex justify-end gap-2">
-                          <Link
-                            href={`/lancamentos/${encodeURIComponent(transaction._id)}/editar`}
-                            title="Editar lançamento"
-                            aria-label={`Editar ${transaction.descricao}`}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#dfe8e2] px-2.5 text-xs font-medium text-[#35785b] hover:bg-[#edf6f0]"
-                          >
-                            <Pencil className="size-3.5" /> Editar
-                          </Link>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            title="Excluir lançamento"
-                            aria-label={`Excluir ${transaction.descricao}`}
-                            className="h-8 border-[#ecd9d3] text-xs text-[#a85343] hover:bg-[#fbeeea] hover:text-[#a85343]"
-                            onClick={() => {
-                              setSelected(transaction);
-                              setDeleteError("");
-                              setDeleteSuccess(false);
-                            }}
-                          >
-                            <Trash2 className="size-3.5" /> Excluir
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
-      </main>
-      <AlertDialog
-        open={selected !== null}
-        onOpenChange={(open) => {
-          if (!open && !deleting) setSelected(null);
-        }}
-      >
-        <AlertDialogContent
-          className="max-w-[calc(100%-2rem)] rounded-lg sm:max-w-md"
-          aria-busy={deleting}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>Excluir lançamento?</AlertDialogTitle>
-            <AlertDialogDescription className="break-words [overflow-wrap:anywhere]">
-              O lançamento “{selected?.descricao}” será excluído
-              permanentemente. Esta ação não pode ser desfeita.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteError && (
-            <p role="alert" className="text-sm text-[#a85343]">
-              {deleteError}
-            </p>
+      </div>
+      {error && (
+        <p role="alert" className="mb-4 text-red-700">
+          {error}
+        </p>
+      )}
+      {!items && !error && <p role="status">Carregando lançamentos...</p>}
+      {items && (
+        <>
+          {items.some((item) => item.revisaoClassificacao) && (
+            <section className="mb-6 rounded border bg-white p-4" aria-label="Pendentes de revisão">
+              <h2 className="font-semibold">Pendentes de revisão</h2>
+              {items.filter((item) => item.revisaoClassificacao).map((item) => (
+                <div key={item._id} className="my-3 flex flex-wrap items-center gap-3">
+                  <span>{item.descricao} {item.revisaoClassificacaoMotivo && `- ${item.revisaoClassificacaoMotivo}`}</span>
+                  <Link href={`/lancamentos/${encodeURIComponent(item._id)}/editar`}>Editar classificação</Link>
+                  <button disabled={!!reviewingId} onClick={() => void completeReview(item)}>Concluir revisão</button>
+                </div>
+              ))}
+            </section>
           )}
-          <AlertDialogFooter className="rounded-b-lg">
-            <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={deleting}
-              onClick={() => void deleteTransaction()}
-              className="bg-[#a85343] text-white hover:bg-[#8f4436]"
-            >
-              {deleting ? (
-                <>
-                  <LoaderCircle className="animate-spin" /> Excluindo...
-                </>
-              ) : (
-                <>
-                  <Trash2 /> Excluir
-                </>
+          <section className="mb-6 rounded border bg-white p-4" aria-label="Filtro de período">
+            <h2 className="mb-3 font-semibold">Período</h2>
+            <div className="flex flex-wrap items-end gap-4">
+              <label className="grid gap-1 text-sm font-medium">
+                Tipo
+                <select
+                  value={entryType}
+                  onChange={(event) =>
+                    setEntryType(event.target.value as "ambos" | "pagamento" | "recebimento")
+                  }
+                  className="h-10 rounded-md border px-3"
+                >
+                  <option value="ambos">Ambos</option>
+                  <option value="pagamento">Pagamento</option>
+                  <option value="recebimento">Recebimento</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm font-medium">
+                De
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(event) => setDateFrom(event.target.value)}
+                  className="h-10 rounded-md border px-3"
+                />
+              </label>
+              <label className="grid gap-1 text-sm font-medium">
+                Até
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(event) => setDateTo(event.target.value)}
+                  className="h-10 rounded-md border px-3"
+                />
+              </label>
+              {(dateFrom || dateTo) && (
+                <button
+                  type="button"
+                  className="h-10 rounded border px-4"
+                  onClick={() => {
+                    setDateFrom("");
+                    setDateTo("");
+                  }}
+                >
+                  Limpar período
+                </button>
               )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+            </div>
+          </section>
+          <div className="mb-6 overflow-x-auto rounded border bg-white">
+            <h2 className="p-4 font-semibold">Totais por semana</h2>
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th>Semana</th>
+                  <th>Total Pago</th>
+                  <th>Total a pagar</th>
+                  <th>Total Recebido</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[1, 2, 3, 4, 5].map((n) => {
+                  const list = (visibleItems ?? []).filter((x) => x.semana === n);
+                  const totalPago = list.filter((x) => x.tipo === "Despesa" && x.status === "Pago");
+                  const totalAPagar = list.filter(
+                    (x) => x.tipo === "Despesa" && (x.status === "Vencido" || x.status === "Atrasado"),
+                  );
+                  const totalRecebido = list.filter((x) => x.tipo === "Receita");
+                  return (
+                    <tr key={n} className="border-t text-center">
+                      <td className="p-2">{n}</td>
+                      <td>{amount(totalPago, payable)}</td>
+                      <td>{amount(totalAPagar, payable)}</td>
+                      <td>{amount(totalRecebido, receivable)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="overflow-x-auto rounded border bg-white">
+            <table className="w-full min-w-[1500px] text-left text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  {headings.map((h) => (
+                    <th key={h} className="p-3">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {(visibleItems ?? []).map((item) => (
+                  <tr key={item._id} className="border-t">
+                    <td className="p-3">{item.descricao}</td>
+                    <td className="p-3">{item.tipoDespesa || "—"}</td>
+                    <td className="p-3">{item.centroCusto || "—"}</td>
+                    <td className="p-3">{item.planoContas || "—"}</td>
+                    <td className="p-3">{date(item.dataVencimento)}</td>
+                    <td className="p-3">{currency.format(payable(item))}</td>
+                    <td className="p-3">{currency.format(receivable(item))}</td>
+                    <td className="p-3">{item.formaPagamento || "—"}</td>
+                    <td className="p-3">{date(item.dataPagamento)}</td>
+                    <td className="p-3">{date(item.dataRecebimento)}</td>
+                    <td className="p-3">{item.semana ?? "—"}</td>
+                    <td className="p-3">
+                      {item.status === "Pago" && !paid(item) && !received(item)
+                        ? "Previsto"
+                        : item.status === "Vencido"
+                        ? "Atrasado"
+                        : item.status || "—"}
+                    </td>
+                    <td className="p-3 whitespace-nowrap">
+                      <Link
+                        className="text-[#35785b]"
+                        href={`/lancamentos/${encodeURIComponent(item._id)}/editar`}
+                      >
+                        Editar
+                      </Link>
+                      {" · "}
+                      <button
+                        className="text-red-700"
+                        onClick={() => setSelected(item)}
+                      >
+                        Excluir
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(visibleItems ?? []).length === 0 && (
+              <p className="p-6">Nenhum lançamento encontrado.</p>
+            )}
+          </div>
+        </>
+      )}
+      {selected && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div className="w-full max-w-md rounded bg-white p-6">
+            <h2 id="delete-title" className="font-semibold">
+              Excluir lançamento?
+            </h2>
+            <p className="my-4">
+              O lançamento “{selected.descricao}” será excluído permanentemente.
+            </p>
+            <div className="flex justify-end gap-4">
+              <button disabled={deleting} onClick={() => setSelected(null)}>
+                Cancelar
+              </button>
+              <button
+                disabled={deleting}
+                onClick={() => void remove()}
+                className="rounded bg-red-700 px-4 py-2 text-white"
+              >
+                {deleting ? "Excluindo..." : "Excluir"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
   );
 }

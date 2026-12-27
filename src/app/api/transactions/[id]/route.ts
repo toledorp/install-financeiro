@@ -6,6 +6,7 @@ import {
   FinancialValidationError,
   validateTransactionAccounts,
   validateTransactionData,
+  normalizeManualEntry,
 } from "@/lib/financial-validation";
 import { civilDateToUtcDate } from "@/lib/financial-date";
 import {
@@ -36,10 +37,16 @@ const editableFields = [
   "centroCusto",
   "planoContas",
   "formaPagamento",
+  "tipoDespesa",
+  "operacao",
+  "totalPagar",
+  "totalReceber",
+  "semana",
   "valor",
   "status",
   "dataVencimento",
   "dataPagamento",
+  "dataRecebimento",
   "observacoes",
   "origem",
   "conciliacaoStatus",
@@ -140,13 +147,8 @@ export async function PUT(request: Request, { params }: RouteContext) {
     return featureDisabledResponse();
   }
 
-  const input = body as Record<string, unknown>;
-  const updates = Object.fromEntries(
-    editableFields
-      .filter((field) => Object.hasOwn(input, field))
-      .map((field) => [field, input[field]]),
-  );
-  if (Object.keys(updates).length === 0) {
+  let input = body as Record<string, unknown>;
+  if (!editableFields.some((field) => Object.hasOwn(input, field))) {
     return Response.json(
       { success: false, error: "Nenhum campo válido para atualizar" },
       { status: 400 },
@@ -158,6 +160,24 @@ export async function PUT(request: Request, { params }: RouteContext) {
     await connectDB();
     const current = await TransactionModel.findById(id).lean();
     if (!current) return notFound();
+
+    if (Object.hasOwn(input, "totalPagar") || Object.hasOwn(input, "totalReceber")) {
+      const status = input.status ?? (current.status === "Vencido" ? "Atrasado" : current.status);
+      const normalized = normalizeManualEntry({ ...current, ...input, status });
+      input = {
+        ...input,
+        totalPagar: normalized.totalPagar,
+        totalReceber: normalized.totalReceber,
+        tipo: normalized.tipo,
+        valor: normalized.valor,
+        status: normalized.status,
+      };
+    }
+    const updates = Object.fromEntries(
+      editableFields
+        .filter((field) => Object.hasOwn(input, field))
+        .map((field) => [field, input[field]]),
+    );
 
     const counterpart = current.transferenciaComId
       ? await TransactionModel.findById(current.transferenciaComId).lean()
@@ -228,6 +248,8 @@ export async function PUT(request: Request, { params }: RouteContext) {
       normalizedUpdates.dataPagamento = civilDateToUtcDate(
         validated.dataPagamento,
       );
+    if (Object.hasOwn(normalizedUpdates, "dataRecebimento"))
+      normalizedUpdates.dataRecebimento = civilDateToUtcDate(validated.dataRecebimento);
 
     if (current.transferenciaComId) {
       if (

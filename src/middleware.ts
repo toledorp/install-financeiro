@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { disabledFeatureForPath, isMvpFeatureEnabled } from "@/lib/mvp-features";
+import {
+  disabledFeatureForPath,
+  isAuthDisabled,
+  isMvpFeatureEnabled,
+} from "@/lib/mvp-features";
 
 const allowedOrigins = (process.env.FRONTEND_URL ?? "")
   .split(",")
@@ -43,7 +47,7 @@ export function middleware(request: NextRequest) {
     return new NextResponse("Not Found", { status: 404, headers });
   }
 
-  if (!publicPath && !hasSessionCookie) {
+  if (!isAuthDisabled() && !publicPath && !hasSessionCookie) {
     if (isApi) {
       return new NextResponse(
         JSON.stringify({ success: false, error: "Não autenticado" }),

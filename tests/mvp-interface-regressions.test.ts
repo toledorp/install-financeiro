@@ -7,11 +7,17 @@ function source(path: string) {
   return readFileSync(resolve(process.cwd(), path), "utf8");
 }
 
-test("o seletor de conta exibe o rótulo amigável e envia o ID interno", () => {
-  const form = source("src/components/transaction-form.tsx");
-  assert.match(form, /const selectedAccount = accounts\.find/);
-  assert.match(form, /selectedAccount\.banco/);
-  assert.match(form, /value=\{account\._id\}/);
+test("os formulários preservam a seleção de conta e a revisão de importados", () => {
+  const selector = source("src/components/bank-account-select.tsx");
+  const manual = source("src/components/transaction-form.tsx");
+  const recebimento = source("src/components/receivable-transaction-form.tsx");
+  const page = source("src/app/lancamentos/page.tsx");
+  assert.match(selector, /name="bankAccountId"/);
+  assert.match(selector, /account\.banco/);
+  assert.match(manual, /bankAccountId: value\("bankAccountId"\)/);
+  assert.match(recebimento, /bankAccountId: value\("bankAccountId"\)/);
+  assert.match(page, /Pendentes de revisão/);
+  assert.match(page, /revisaoClassificacao: false/);
 });
 
 test("o menu do administrador executa logout pela API e redireciona", () => {

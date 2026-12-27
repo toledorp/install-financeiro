@@ -15,8 +15,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
-import { isValidCivilDate } from "@/lib/financial-date";
+import { dateToCivilDate, isValidCivilDate } from "@/lib/financial-date";
 import { parseMoneyInput } from "@/lib/money";
+import * as XLSX from "xlsx";
 import {
   classifyImportForReview,
   extractBankReference,
@@ -26,13 +27,19 @@ type ImportRow = {
   tipo: string;
   descricao: string;
   fornecedor?: string;
+  tipoDespesa?: string;
   centroCusto?: string;
+  operacao?: string;
   planoContas?: string;
   formaPagamento?: string;
   valor: number;
+  totalPagar?: number;
+  totalReceber?: number;
+  semana?: number;
   status: string;
   dataVencimento?: string;
   dataPagamento?: string;
+  dataRecebimento?: string;
   observacoes?: string;
   referencia?: string;
   dataMovimento?: string;
@@ -109,6 +116,147 @@ function parseCsv(text: string): PreviewRow[] {
   });
 }
 
+function normalizeHeader(value: unknown) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toUpperCase();
+}
+
+function spreadsheetDate(value: unknown) {
+  if (value instanceof Date && !Number.isNaN(value.getTime()))
+    return dateToCivilDate(value);
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    if (parsed) {
+      return `${String(parsed.y).padStart(4, "0")}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
+    }
+  }
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  const brazilian = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (brazilian) return `${brazilian[3]}-${brazilian[2]}-${brazilian[1]}`;
+  return isValidCivilDate(text) ? text : "";
+}
+
+function spreadsheetText(value: unknown) {
+  return value instanceof Date ? spreadsheetDate(value) : String(value ?? "").trim();
+}
+
+function spreadsheetStatus(value: unknown): string {
+  const status = normalizeHeader(value);
+  if (status === "PAGO") return "Pago";
+  if (status === "ATRASADO" || status === "VENCIDO") return "Vencido";
+  if (status === "ABERTO") return "Aberto";
+  return "";
+}
+
+function parseXlsx(data: ArrayBuffer): PreviewRow[] {
+  const workbook = XLSX.read(data, { type: "array", cellDates: true });
+  const sheetName = workbook.SheetNames[0];
+  if (!sheetName) throw new Error("A planilha não possui uma aba válida.");
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[sheetName], {
+    header: 1,
+    defval: "",
+    raw: true,
+  });
+  if (rows.length < 2) throw new Error("A planilha precisa ter cabeçalho e pelo menos uma linha.");
+  const headers = rows[0].map(normalizeHeader);
+  const column = (name: string) => headers.indexOf(normalizeHeader(name));
+  const receiptDescriptionColumn =
+    column("DESCRICAO") >= 0 ? column("DESCRICAO") : column("DESCRIÇÃO");
+  const receiptDateColumn = column("DATA RECEBIMENTO");
+  const receiptValueColumn = column("VALOR");
+  if (receiptDescriptionColumn >= 0 && receiptDateColumn >= 0 && receiptValueColumn >= 0) {
+    const receiptColumn = (name: string) => column(name);
+    return rows.slice(1).flatMap((values, index) => {
+      if (!values.some((value) => String(value ?? "").trim())) return [];
+      const rawDate = spreadsheetText(values[receiptDateColumn]);
+      const dataRecebimento = spreadsheetDate(rawDate);
+      const descricao = spreadsheetText(values[receiptDescriptionColumn]);
+      const centroCusto = spreadsheetText(values[receiptColumn("CENTRO CUSTO")]);
+      const valor = parseNumber(spreadsheetText(values[receiptValueColumn]));
+      const row: ImportRow = {
+        tipo: "Receita",
+        descricao: descricao || centroCusto,
+        centroCusto,
+        valor,
+        totalReceber: valor,
+        dataRecebimento: dataRecebimento || undefined,
+        dataMovimento: dataRecebimento || undefined,
+        observacoes:
+          rawDate && !dataRecebimento
+            ? `Período informado na planilha: ${rawDate}`
+            : undefined,
+        semana: Number(values[receiptColumn("SEMANA")]),
+        status: spreadsheetStatus(values[receiptColumn("SITUACAO")]),
+        origem: "CSV",
+        sourceRow: index + 2,
+      };
+      const error =
+        !row.descricao ||
+        !Number.isFinite(row.valor) ||
+        row.valor <= 0 ||
+        !row.status
+          ? "Preencha descrição, valor positivo e situação válida."
+          : undefined;
+      return [{ ...row, line: index + 2, error }];
+    });
+  }
+  const required = [
+    "ITEM/FORNECEDOR",
+    "TIPO DESPESA",
+    "CENTRO CUSTO",
+    "OPERAÇÃO",
+    "PLANO DE CONTAS",
+    "DATA VENCIMENTO",
+    "DATA DE PAGAMENTO",
+    "TOTAL A PAGAR",
+    "FORMA DE PAGAMENTO",
+    "SEMANA",
+    "SITUAÇÃO",
+  ];
+  const missing = required.filter((name) => column(name) < 0);
+  if (missing.length)
+    throw new Error(`Colunas ausentes na planilha: ${missing.join(", ")}.`);
+
+  return rows.slice(1).flatMap((values, index) => {
+    if (!values.some((value) => String(value ?? "").trim())) return [];
+    const at = (name: string) => values[column(name)];
+    const totalPagar = parseNumber(spreadsheetText(at("TOTAL A PAGAR")));
+    const row: ImportRow = {
+      tipo: "Despesa",
+      descricao: spreadsheetText(at("ITEM/FORNECEDOR")),
+      fornecedor: spreadsheetText(at("ITEM/FORNECEDOR")),
+      tipoDespesa: spreadsheetText(at("TIPO DESPESA")),
+      centroCusto: spreadsheetText(at("CENTRO CUSTO")),
+      operacao: spreadsheetText(at("OPERAÇÃO")),
+      planoContas: spreadsheetText(at("PLANO DE CONTAS")),
+      formaPagamento: spreadsheetText(at("FORMA DE PAGAMENTO")),
+      valor: totalPagar,
+      totalPagar,
+      dataVencimento: spreadsheetDate(at("DATA VENCIMENTO")),
+      dataPagamento: spreadsheetDate(at("DATA DE PAGAMENTO")),
+      semana: Number(at("SEMANA")),
+      status: spreadsheetStatus(at("SITUAÇÃO")),
+      origem: "CSV",
+      sourceRow: index + 2,
+    };
+    const error =
+      !row.descricao ||
+      !Number.isFinite(row.valor) ||
+      row.valor <= 0 ||
+      !row.status ||
+      !row.dataVencimento ||
+      !isValidCivilDate(row.dataVencimento) ||
+      (row.dataPagamento && !isValidCivilDate(row.dataPagamento))
+        ? "Preencha item, valor positivo, data de vencimento e situação válida."
+        : undefined;
+    return [{ ...row, line: index + 2, error }];
+  });
+}
+
 function readOfxTag(block: string, tag: string) {
   const match = block.match(new RegExp(`<${tag}[^>]*>([^<\\r\\n]*)`, "i"));
   return match?.[1]?.trim() || "";
@@ -161,7 +309,12 @@ function parseOfx(text: string): PreviewRow[] {
   });
 }
 
-function parseImportFile(text: string, fileName: string) {
+function parseImportFile(data: string | ArrayBuffer, fileName: string) {
+  if (fileName.toLowerCase().endsWith(".xlsx")) {
+    if (typeof data === "string") throw new Error("Formato de planilha inválido.");
+    return parseXlsx(data);
+  }
+  const text = String(data);
   return fileName.toLowerCase().endsWith(".ofx") || /<OFX[\s>]/i.test(text)
     ? parseOfx(text)
     : parseCsv(text);
@@ -194,7 +347,10 @@ export default function ImportacaoCsvPage() {
     setMessage(undefined);
     try {
       setFileName(file.name);
-      setPreview(parseImportFile(await file.text(), file.name));
+      const data = file.name.toLowerCase().endsWith(".xlsx")
+        ? await file.arrayBuffer()
+        : await file.text();
+      setPreview(parseImportFile(data, file.name));
     } catch (error) {
       setPreview([]);
       setMessage({
@@ -337,8 +493,7 @@ export default function ImportacaoCsvPage() {
               Importação de extratos
             </h1>
             <p className="mt-2 text-[13px] text-[#718078]">
-              Importe extratos bancários em OFX ou lançamentos estruturados em
-              CSV.
+              Importe extratos em OFX, CSV ou planilhas Excel no formato de lançamentos.
             </p>
           </div>
           <a
@@ -383,15 +538,15 @@ export default function ImportacaoCsvPage() {
             >
               <FileUp className="size-8 text-[#398162]" />
               <span className="mt-3 text-sm font-semibold text-[#40594c]">
-                Selecione um arquivo OFX ou CSV
+                Selecione um arquivo Excel, OFX ou CSV
               </span>
               <span className="mt-1 text-xs text-[#87958d]">
-                OFX para extratos bancários · CSV com vírgula e UTF-8
+                Excel (.xlsx) no formato de lançamentos · CSV com vírgula e UTF-8
               </span>
               <input
                 id="statement-file"
                 type="file"
-                accept=".ofx,.csv,application/x-ofx,text/csv"
+                accept=".xlsx,.ofx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/x-ofx,text/csv"
                 className="sr-only"
                 onChange={(event) => void handleFile(event.target.files?.[0])}
               />

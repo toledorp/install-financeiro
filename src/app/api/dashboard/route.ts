@@ -16,6 +16,7 @@ type DashboardTotals = {
   contasPagarCentavos: number;
   recebimentosVencidosCentavos: number;
   pagamentosVencidosCentavos: number;
+  saldoBancarioMovimentosCentavos: number;
   totalLancamentos: number;
   inconsistentes: number;
 };
@@ -39,8 +40,55 @@ export async function GET(request: Request) {
     };
     const [totals] = await Transaction.aggregate<DashboardTotals>([
       {
+        $set: {
+          _movimentos: {
+            $cond: [
+              {
+                $or: [
+                  { $ne: [{ $ifNull: ["$totalPagar", null] }, null] },
+                  { $ne: [{ $ifNull: ["$totalReceber", null] }, null] },
+                ],
+              },
+              [
+                {
+                  tipo: "Despesa",
+                  valor: { $ifNull: ["$totalPagar", 0] },
+                  status: { $cond: [{ $ne: [{ $ifNull: ["$dataPagamento", null] }, null] }, "Pago", { $cond: [{ $eq: ["$status", "Vencido"] }, "Vencido", "Aberto"] }] },
+                  contar: true,
+                },
+                {
+                  tipo: "Receita",
+                  valor: { $ifNull: ["$totalReceber", 0] },
+                  status: { $cond: [{ $ne: [{ $ifNull: ["$dataRecebimento", null] }, null] }, "Pago", { $cond: [{ $eq: ["$status", "Vencido"] }, "Vencido", "Aberto"] }] },
+                  contar: false,
+                },
+              ],
+              [{ tipo: "$tipo", valor: "$valor", status: { $cond: [{ $ne: [{ $ifNull: ["$dataPagamento", null] }, null] }, "Pago", { $cond: [{ $eq: ["$status", "Vencido"] }, "Vencido", "Aberto"] }] }, contar: true }],
+            ],
+          },
+        },
+      },
+      { $unwind: "$_movimentos" },
+      {
+        $replaceRoot: {
+          newRoot: { $mergeObjects: ["$$ROOT", "$_movimentos"] },
+        },
+      },
+      {
         $group: {
           _id: null,
+          saldoBancarioMovimentosCentavos: {
+            $sum: {
+              $cond: [
+                { $and: [validMoney, { $eq: ["$status", "Pago"] }, { $ne: [{ $ifNull: ["$bankAccountId", null] }, null] }] },
+                { $switch: { branches: [
+                  { case: { $eq: ["$tipo", "Receita"] }, then: { $round: [centsValue, 0] } },
+                  { case: { $eq: ["$tipo", "Despesa"] }, then: { $multiply: [-1, { $round: [centsValue, 0] }] } },
+                ], default: 0 } },
+                0,
+              ],
+            },
+          },
           receitasCentavos: {
             $sum: {
               $cond: [
@@ -176,7 +224,7 @@ export async function GET(request: Request) {
               ],
             },
           },
-          totalLancamentos: { $sum: 1 },
+          totalLancamentos: { $sum: { $cond: ["$contar", 1, 0] } },
           inconsistentes: { $sum: { $cond: [validMoney, 0, 1] } },
         },
       },
@@ -225,8 +273,7 @@ export async function GET(request: Request) {
     ]);
     const saldoBancarioRealizado = fromCents(
       (bankBalance?.saldoInicialCentavos ?? 0) +
-        (totals?.receitasRecebidasCentavos ?? 0) -
-        (totals?.despesasPagasCentavos ?? 0),
+        (totals?.saldoBancarioMovimentosCentavos ?? 0),
     );
 
     return Response.json({

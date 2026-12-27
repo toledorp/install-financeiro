@@ -43,6 +43,14 @@ const transactions = [
   },
 ];
 
+test("cada lado do lançamento manual entra no relatório somente na data correspondente", () => {
+  const entry = { _id: "manual", descricao: "Exemplo", tipo: "Despesa", valor: 100, totalPagar: 100, totalReceber: 40, bankAccountId: "a" };
+  assert.equal(getBankMovements([entry], "a", "", "").length, 0);
+  const movements = getBankMovements([{ ...entry, dataPagamento: "2026-12-01", dataRecebimento: "2026-12-02" }], "a", "", "");
+  assert.deepEqual(movements.map((item) => item.signedValue), [-100, 40]);
+  assert.equal(calculateBankSummary(accounts, movements, "a").saldoFinal, 940);
+});
+
 test("calcula saldo do banco com receitas, despesas e transferência de saída", () => {
   const movements = getBankMovements(transactions, "a", "", "");
   assert.deepEqual(calculateBankSummary(accounts, movements, "a"), {

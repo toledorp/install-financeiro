@@ -185,8 +185,12 @@ type DashboardTransaction = {
   status?: string;
   createdAt?: string;
   dataPagamento?: string | null;
+  dataRecebimento?: string | null;
   dataVencimento?: string | null;
   bankAccountId?: string | null;
+  totalPagar?: number | null;
+  totalReceber?: number | null;
+  revisaoClassificacao?: boolean;
 };
 
 type DashboardBankAccount = {
@@ -279,6 +283,24 @@ function SidebarContent({
             <Link
               key={label}
               href="/contas-bancarias"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Centros de Custo" ? (
+            <Link
+              key={label}
+              href="/centros-custo"
+              className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
+            >
+              <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
+              {label}
+            </Link>
+          ) : label === "Plano de Contas" ? (
+            <Link
+              key={label}
+              href="/plano-contas"
               className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-[13px] font-medium text-[#697872] hover:bg-[#f4f8f5] hover:text-[#21694f]"
             >
               <Icon className="size-[17px] shrink-0" strokeWidth={1.7} />
@@ -437,7 +459,16 @@ export default function Home() {
         ) {
           throw new Error("Não foi possível carregar os lançamentos.");
         }
-        setTransactions(transactionsResult.data);
+        setTransactions((transactionsResult.data as DashboardTransaction[]).flatMap((item) => {
+          if (item.revisaoClassificacao) return [];
+          const status = (date: string | null | undefined) => date ? "Pago" : item.status === "Vencido" ? "Vencido" : "Aberto";
+          if (item.totalPagar == null && item.totalReceber == null)
+            return [{ ...item, status: status(item.dataPagamento) }];
+          return [
+            ...(item.totalPagar ? [{ ...item, tipo: "Despesa", valor: item.totalPagar, status: status(item.dataPagamento) }] : []),
+            ...(item.totalReceber ? [{ ...item, tipo: "Receita", valor: item.totalReceber, dataPagamento: item.dataRecebimento, status: status(item.dataRecebimento) }] : []),
+          ];
+        }));
         if (
           accountsResponse.ok &&
           accountsResult.success &&
@@ -491,10 +522,7 @@ export default function Home() {
     [endDate, selectedBankId, startDate, transactions],
   );
   const visibleState = useMemo<DashboardState>(() => {
-    if (
-      state.status !== "success" ||
-      (!selectedBankId && !startDate && !endDate)
-    )
+    if (state.status !== "success")
       return state;
     return {
       status: "success",
@@ -513,7 +541,7 @@ export default function Home() {
               .map((item) => toCents(item.valor)),
           ),
         ),
-        saldo: fromCents(subtractDashboardCents(visibleTransactions)),
+        saldo: fromCents(subtractDashboardCents(visibleTransactions.filter((item) => item.status === "Pago"))),
         aberto: fromCents(
           sumCents(
             visibleTransactions
@@ -521,7 +549,7 @@ export default function Home() {
               .map((item) => toCents(item.valor)),
           ),
         ),
-        totalLancamentos: visibleTransactions.length,
+        totalLancamentos: new Set(visibleTransactions.map((item) => item._id)).size,
         inconsistentes: 0,
         receitasRecebidas: fromCents(
           sumCents(
@@ -959,7 +987,7 @@ function DashboardDetails({
               </thead>
               <tbody>
                 {transactions.slice(0, 5).map((item) => (
-                  <tr key={item._id} className="border-t border-[#edf1ee]">
+                  <tr key={`${item._id}-${item.tipo}`} className="border-t border-[#edf1ee]">
                     <td className="p-4">
                       {item.descricao}
                       <span className="block text-xs text-[#718078]">

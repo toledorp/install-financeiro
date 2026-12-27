@@ -308,7 +308,7 @@ export default function BankReportPage() {
                 </thead>
                 <tbody>
                   {movements.map((item) => (
-                    <tr key={item._id} className="border-t border-[#edf1ee]">
+                    <tr key={`${item._id}-${item.direction}`} className="border-t border-[#edf1ee]">
                       <td className="p-4">
                         {formatCivilDate(item.date)}
                       </td>

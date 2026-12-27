@@ -23,6 +23,7 @@ export function buildImportFingerprint(input: {
   dataMovimento?: string;
   dataVencimento?: string;
   dataPagamento?: string;
+  dataRecebimento?: string;
   sourceRow?: number;
 }) {
   const identity = [
@@ -37,6 +38,7 @@ export function buildImportFingerprint(input: {
     canonical(input.dataMovimento),
     canonical(input.dataVencimento),
     canonical(input.dataPagamento),
+    canonical(input.dataRecebimento),
     input.sourceRow === undefined ? "" : String(input.sourceRow),
   ];
   return createHash("sha256").update(identity.join("\u001f")).digest("hex");

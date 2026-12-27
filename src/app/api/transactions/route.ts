@@ -6,10 +6,14 @@ import {
   FinancialValidationError,
   validateTransactionAccounts,
   validateTransactionData,
+  normalizeManualEntry,
 } from "@/lib/financial-validation";
 import { civilDateToUtcDate } from "@/lib/financial-date";
 import { requireAuthenticated } from "@/lib/auth";
-import { featureDisabledResponse, isMvpFeatureEnabled } from "@/lib/mvp-features";
+import {
+  featureDisabledResponse,
+  isMvpFeatureEnabled,
+} from "@/lib/mvp-features";
 
 export const runtime = "nodejs";
 
@@ -62,18 +66,35 @@ export async function POST(request: Request) {
     );
   }
 
-  const input = body as Record<string, unknown>;
+  let input = body as Record<string, unknown>;
+  try {
+    if (
+      Object.hasOwn(input, "totalPagar") ||
+      Object.hasOwn(input, "totalReceber")
+    )
+      input = normalizeManualEntry(input);
+  } catch (error) {
+    if (error instanceof FinancialValidationError)
+      return Response.json(
+        { success: false, error: error.message },
+        { status: error.status },
+      );
+    throw error;
+  }
   if (
     !isMvpFeatureEnabled("transferencias") &&
-    (input.tipo === "Transferencia" || input.bankAccountDestinoId || input.transferenciaComId)
+    (input.tipo === "Transferencia" ||
+      input.bankAccountDestinoId ||
+      input.transferenciaComId)
   ) {
     return featureDisabledResponse();
   }
 
-  const { fornecedor, centroCusto, planoContas, formaPagamento, observacoes } = input;
+  const { fornecedor, centroCusto, planoContas, formaPagamento } =
+    input;
 
   try {
-    const validated = validateTransactionData(body);
+    const validated = validateTransactionData(input);
     const { connectDB } = await import("@/lib/mongodb");
     await connectDB();
     await validateTransactionAccounts(
@@ -94,11 +115,17 @@ export async function POST(request: Request) {
       centroCusto,
       planoContas,
       formaPagamento,
+      tipoDespesa: input.tipoDespesa,
+      operacao: validated.operacao,
+      totalPagar: input.totalPagar,
+      totalReceber: input.totalReceber,
+      semana: input.semana,
       valor: validated.valor,
       status: validated.status,
       dataVencimento: civilDateToUtcDate(validated.dataVencimento),
       dataPagamento: civilDateToUtcDate(validated.dataPagamento),
-      observacoes,
+      dataRecebimento: civilDateToUtcDate(validated.dataRecebimento),
+      observacoes: validated.observacoes,
       bankAccountId: validated.bankAccountId || undefined,
       bankAccountDestinoId: validated.bankAccountDestinoId || undefined,
     });
@@ -107,6 +134,7 @@ export async function POST(request: Request) {
 
     return Response.json({ success: true, data: transaction }, { status: 201 });
   } catch (error) {
+    console.error("[api/transactions POST] request failed", error);
     if (error instanceof FinancialValidationError) {
       return Response.json(
         { success: false, error: error.message },

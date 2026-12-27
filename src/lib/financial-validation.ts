@@ -11,6 +11,47 @@ export const transactionTypes = [
 
 export const transactionStatuses = ["Pago", "Aberto", "Vencido"] as const;
 
+// The manual spreadsheet-style entry has two independent monetary columns.
+export function normalizeManualEntry(input: Record<string, unknown>) {
+  const pagar =
+    input.totalPagar === null || input.totalPagar === undefined
+      ? 0
+      : input.totalPagar;
+  const receber =
+    input.totalReceber === null || input.totalReceber === undefined
+      ? 0
+      : input.totalReceber;
+  for (const value of [pagar, receber]) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+      invalid("Informe valores monetários não negativos.");
+    try {
+      toCents(value);
+    } catch {
+      invalid(
+        "Informe valores monetários válidos com até duas casas decimais.",
+      );
+    }
+  }
+  if ((pagar as number) === 0 && (receber as number) === 0)
+    invalid("Informe um valor a pagar ou a receber.");
+  if (
+    !Number.isInteger(input.semana) ||
+    Number(input.semana) < 1 ||
+    Number(input.semana) > 5
+  )
+    invalid("Informe uma semana de 1 a 5.");
+  if (input.status !== "Pago" && input.status !== "Atrasado")
+    invalid("Selecione a situação Pago ou Atrasado.");
+  return {
+    ...input,
+    totalPagar: pagar,
+    totalReceber: receber,
+    tipo: (pagar as number) > 0 ? "Despesa" : "Receita",
+    valor: (pagar as number) || receber,
+    status: input.status === "Atrasado" ? "Vencido" : "Pago",
+  };
+}
+
 export type TransactionType = (typeof transactionTypes)[number];
 export type TransactionStatus = (typeof transactionStatuses)[number];
 
@@ -21,6 +62,9 @@ export type ValidatedTransaction = {
   valor: number;
   dataVencimento?: unknown;
   dataPagamento?: unknown;
+  dataRecebimento?: unknown;
+  operacao?: string | null;
+  observacoes?: string | null;
   bankAccountId?: string | null;
   bankAccountDestinoId?: string | null;
   conciliadoComId?: string | null;
@@ -97,6 +141,12 @@ export function validateTransactionData(input: unknown): ValidatedTransaction {
     typeof data.descricao === "string" ? data.descricao.trim() : "";
   const valor = data.valor;
 
+  for (const field of ["operacao", "observacoes"] as const) {
+    if (data[field] != null && typeof data[field] !== "string") {
+      invalid(`O campo ${field} deve ser texto.`);
+    }
+  }
+
   if (!transactionTypes.includes(tipo as TransactionType)) {
     invalid("Tipo de lançamento inválido.");
   }
@@ -150,6 +200,9 @@ export function validateTransactionData(input: unknown): ValidatedTransaction {
     valor,
     dataVencimento: validateDate(data.dataVencimento, "Data de vencimento"),
     dataPagamento: validateDate(data.dataPagamento, "Data de pagamento"),
+    dataRecebimento: validateDate(data.dataRecebimento, "Data de recebimento"),
+    operacao: data.operacao as string | null | undefined,
+    observacoes: data.observacoes as string | null | undefined,
     bankAccountId,
     bankAccountDestinoId,
     conciliadoComId,

@@ -21,6 +21,9 @@ export type BankReportTransaction = {
   status?: string | null;
   valor: number;
   dataPagamento?: string | null;
+  dataRecebimento?: string | null;
+  totalPagar?: number | null;
+  totalReceber?: number | null;
   dataVencimento?: string | null;
   createdAt?: string;
   bankAccountId?: string | null;
@@ -45,6 +48,22 @@ export function getBankMovements(
 ): BankReportMovement[] {
   return transactions.flatMap((item) => {
     if (!isCanonicalTransfer(item, transactions)) return [];
+    if (item.totalPagar != null || item.totalReceber != null) {
+      if (accountId && item.bankAccountId !== accountId) return [];
+      return [
+        { date: item.dataPagamento, value: item.totalPagar, direction: "Saída", sign: -1 },
+        { date: item.dataRecebimento, value: item.totalReceber, direction: "Entrada", sign: 1 },
+      ].flatMap(({ date, value, direction, sign }) => {
+        if (!date || !value) return [];
+        try {
+          if (!isCivilDateInRange(dateToCivilDate(date), startDate, endDate)) return [];
+          const cents = tryToCents(value);
+          if (cents === null) return [];
+          return [{ ...item, date, direction, signedValue: fromCents(cents * sign) }];
+        } catch { return []; }
+      });
+    }
+    if (!item.dataPagamento) return [];
     const date = referenceDate(item);
     let normalizedDate = "";
     try {

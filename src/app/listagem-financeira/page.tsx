@@ -107,7 +107,23 @@ export default function ListagemFinanceiraPage() {
             result.error || "Não foi possível carregar os lançamentos.",
           );
         }
-        setState({ status: "success", transactions: result.data });
+        const transactions = result.data.flatMap(
+          (
+            item: Transaction & { totalPagar?: number; totalReceber?: number; dataPagamento?: string | null; dataRecebimento?: string | null },
+          ) => {
+            if (item.totalPagar == null && item.totalReceber == null)
+              return [{ ...item, status: item.dataPagamento ? "Pago" : item.status === "Vencido" ? "Vencido" : "Aberto" }];
+            return [
+              ...(item.totalPagar
+                ? [{ ...item, tipo: "Despesa", valor: item.totalPagar, status: item.dataPagamento ? "Pago" : item.status === "Vencido" ? "Vencido" : "Aberto" }]
+                : []),
+              ...(item.totalReceber
+                ? [{ ...item, tipo: "Receita", valor: item.totalReceber, status: item.dataRecebimento ? "Pago" : item.status === "Vencido" ? "Vencido" : "Aberto" }]
+                : []),
+            ];
+          },
+        );
+        setState({ status: "success", transactions });
       } catch (error) {
         if (!controller.signal.aborted) {
           setState({
@@ -218,7 +234,7 @@ export default function ListagemFinanceiraPage() {
             </p>
           </div>
           <Link
-            href="/lancamentos/novo"
+            href="/lancamentos/pagamentos"
             className="inline-flex h-10 items-center gap-2 rounded-md bg-[#205b4f] px-4 text-sm font-medium text-white hover:bg-[#174b3f]"
           >
             <Plus className="size-4" /> Novo lançamento
@@ -377,7 +393,7 @@ export default function ListagemFinanceiraPage() {
                 <TableBody>
                   {filteredTransactions.map((transaction) => (
                     <TableRow
-                      key={transaction._id}
+                      key={`${transaction._id}-${transaction.tipo}`}
                       className="border-[#f0f3f1]"
                     >
                       <TableCell className="px-6 py-4 text-[#718078]">

@@ -45,6 +45,18 @@ test("aceita receita e despesa válidas", () => {
   );
 });
 
+test("operação e observação aceitam texto e rejeitam valores não textuais", () => {
+  const result = validateTransactionData({
+    ...validTransaction,
+    operacao: "Operação fictícia",
+    observacoes: "Observação fictícia",
+  });
+  assert.equal(result.operacao, "Operação fictícia");
+  assert.equal(result.observacoes, "Observação fictícia");
+  assert.throws(() => validateTransactionData({ ...validTransaction, operacao: 42 }));
+  assert.throws(() => validateTransactionData({ ...validTransaction, observacoes: {} }));
+});
+
 test("rejeita valor negativo, zero, NaN, Infinity e coerção", () => {
   for (const valor of [-1, 0, Number.NaN, Number.POSITIVE_INFINITY, "100"]) {
     assertInvalid({ ...validTransaction, valor });

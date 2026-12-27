@@ -17,10 +17,16 @@ const TransactionSchema = new mongoose.Schema(
     centroCusto: String,
     planoContas: String,
     formaPagamento: String,
+    tipoDespesa: String,
+    operacao: String,
+    totalPagar: { type: Number, min: 0 },
+    totalReceber: { type: Number, min: 0 },
+    semana: { type: Number, min: 1, max: 5, validate: Number.isInteger },
     valor: { type: Number, required: true, min: Number.MIN_VALUE },
     status: { type: String, enum: ["Pago", "Aberto", "Vencido"] },
     dataVencimento: Date,
     dataPagamento: Date,
+    dataRecebimento: Date,
     observacoes: String,
     referencia: { type: String, trim: true, maxlength: 200 },
     dataMovimento: Date,
@@ -61,7 +67,10 @@ const TransactionSchema = new mongoose.Schema(
 
 TransactionSchema.index(
   { bankAccountId: 1, importFingerprint: 1 },
-  { unique: true, sparse: true },
+  {
+    unique: true,
+    partialFilterExpression: { importFingerprint: { $type: "string" } },
+  },
 );
 
 export type TransactionData = mongoose.InferSchemaType<

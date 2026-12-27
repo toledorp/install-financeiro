@@ -11,6 +11,7 @@ import {
   tryToCents,
 } from "@/lib/money";
 import { requireAuthenticated } from "@/lib/auth";
+import { manualBankBalanceDelta } from "@/lib/manual-bank-movement";
 
 export const runtime = "nodejs";
 
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
           ],
         })
           .select(
-            "_id tipo status valor bankAccountId bankAccountDestinoId transferenciaComId dataPagamento dataVencimento",
+            "_id tipo status valor totalPagar totalReceber bankAccountId bankAccountDestinoId transferenciaComId dataPagamento dataRecebimento dataVencimento",
           )
           .lean()
       : [];
@@ -49,13 +50,26 @@ export async function GET(request: Request) {
     );
     for (const transaction of transactions) {
       if (!isCanonicalTransfer(transaction, transactions)) continue;
-      if (transaction.status !== "Pago") continue;
       const sourceId = transaction.bankAccountId
         ? String(transaction.bankAccountId)
         : "";
       const destinationId = transaction.bankAccountDestinoId
         ? String(transaction.bankAccountDestinoId)
         : "";
+      if (transaction.totalPagar != null || transaction.totalReceber != null) {
+        const current = balances.get(sourceId);
+        if (current === null || current === undefined) continue;
+        const delta = manualBankBalanceDelta({
+          totalPagar: transaction.totalPagar,
+          totalReceber: transaction.totalReceber,
+          dataPagamento: transaction.dataPagamento,
+          dataRecebimento: transaction.dataRecebimento,
+        });
+        if (delta === null) continue;
+        balances.set(sourceId, addCents(current, delta));
+        continue;
+      }
+      if (!transaction.dataPagamento) continue;
       const value = tryToCents(Number(transaction.valor || 0));
       if (value === null) continue;
       if (transaction.tipo === "Receita" && sourceId) {

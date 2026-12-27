@@ -56,6 +56,7 @@ type ImportRow = {
   status: TransactionStatus;
   dataVencimento?: string;
   dataPagamento?: string;
+  dataRecebimento?: string;
   observacoes?: string;
   referencia?: string;
   dataMovimento?: string;
@@ -195,6 +196,7 @@ function validateRow(row: ImportRow) {
     row.valor > 0 &&
     validDate(row.dataVencimento) &&
     validDate(row.dataPagamento) &&
+    validDate(row.dataRecebimento) &&
     validDate(row.dataMovimento)
   );
 }
@@ -324,6 +326,7 @@ export async function POST(request: Request) {
           dataMovimento: row.dataMovimento,
           dataVencimento: row.dataVencimento,
           dataPagamento: row.dataPagamento,
+          dataRecebimento: row.dataRecebimento,
           sourceRow: row.sourceRow,
         });
         const existing = await FinancialTransaction.findOne({
@@ -344,6 +347,7 @@ export async function POST(request: Request) {
           dataMovimento: civilDateToUtcDate(row.dataMovimento),
           dataVencimento: civilDateToUtcDate(row.dataVencimento),
           dataPagamento: civilDateToUtcDate(row.dataPagamento),
+          dataRecebimento: civilDateToUtcDate(row.dataRecebimento),
         });
         await transaction.validate();
         await transaction.save();
