@@ -1,5 +1,6 @@
-import CostCenter from "@/models/CostCenter";
+import CostCenter, { type CostCenterData } from "@/models/CostCenter";
 import { requireAuthenticated } from "@/lib/auth";
+import mongoose from "mongoose";
 
 export const runtime = "nodejs";
 
@@ -8,7 +9,7 @@ export async function GET(request: Request) {
   if (unauthorized) return unauthorized;
   const { connectDB } = await import("@/lib/mongodb");
   await connectDB();
-  const data = await CostCenter.find({ ativo: true }).sort({ nome: 1 }).lean();
+  const data = await CostCenter.find({ ativo: true } as mongoose.FilterQuery<CostCenterData>).sort({ nome: 1 }).lean();
   return Response.json({ success: true, count: data.length, data });
 }
 

@@ -1,5 +1,6 @@
-import ChartAccount from "@/models/ChartAccount";
+import ChartAccount, { type ChartAccountData } from "@/models/ChartAccount";
 import { requireAuthenticated } from "@/lib/auth";
+import mongoose from "mongoose";
 
 export const runtime = "nodejs";
 
@@ -8,7 +9,7 @@ export async function GET(request: Request) {
   if (unauthorized) return unauthorized;
   const { connectDB } = await import("@/lib/mongodb");
   await connectDB();
-  const data = await ChartAccount.find({ ativo: true }).sort({ nome: 1 }).lean();
+  const data = await ChartAccount.find({ ativo: true } as mongoose.FilterQuery<ChartAccountData>).sort({ nome: 1 }).lean();
   return Response.json({ success: true, count: data.length, data });
 }
 
