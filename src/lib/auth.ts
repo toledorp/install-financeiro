@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 
 import AuthRateLimit from "@/models/AuthRateLimit";
 import AuthSession from "@/models/AuthSession";
+import AuthUser from "@/models/AuthUser";
 import {
   hashAuthToken,
   verifyCsrfToken,
@@ -26,10 +27,13 @@ const DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 15 * 60;
 const DEFAULT_RATE_LIMIT_MAX_ATTEMPTS = 5;
 
 type AuthUser = { username: string; passwordHash: string };
+export type AuthRole = "admin" | "viewer";
+export type AuthContext = { username: string; role: AuthRole };
 type SessionRecord = {
   tokenHash: string;
   csrfTokenHash: string;
   username: string;
+  role?: AuthRole;
   expiresAt: Date;
   revokedAt?: Date | null;
 };
@@ -70,6 +74,22 @@ function configuredUsers(): AuthUser[] {
   } catch {
     throw new AuthConfigurationError("Usuários autorizados inválidos.");
   }
+}
+
+function configuredAdminUsername(users = configuredUsers()) {
+  return process.env.MVP_AUTH_ADMIN_USERNAME?.trim() || users[0]?.username;
+}
+
+async function resolveAuthContext(username: string): Promise<AuthContext | null> {
+  const configured = configuredUsers();
+  if (configured.some((candidate) => candidate.username === username)) {
+    return {
+      username,
+      role: username === configuredAdminUsername(configured) ? "admin" : "viewer",
+    };
+  }
+  const storedUser = await AuthUser.findOne({ username, ativo: true }).select("username").lean();
+  return storedUser ? { username, role: "viewer" } : null;
 }
 
 function numberEnv(name: string, fallback: number, minimum: number) {
@@ -118,10 +138,17 @@ export async function authenticate(
   const { windowMs, maxAttempts } = rateLimitWindow();
   if (await isRateLimited(RateLimitModel, keyHash, new Date(), windowMs))
     return null;
-  const user = configuredUsers().find(
+  const configured = configuredUsers();
+  const user = configured.find(
     (candidate) => candidate.username === username,
   );
-  const valid = Boolean(user && verifyPassword(password, user.passwordHash));
+  const storedUser = user
+    ? null
+    : await AuthUser.findOne({ username, ativo: true }).select("username passwordHash").lean();
+  const valid = Boolean(
+    (user && verifyPassword(password, user.passwordHash)) ||
+      (storedUser && verifyPassword(password, storedUser.passwordHash)),
+  );
   if (!valid) {
     await recordFailedLogin(RateLimitModel, keyHash, windowMs, maxAttempts);
     return null;
@@ -142,9 +169,10 @@ export async function authenticate(
     tokenHash: hashKey(token),
     csrfTokenHash: hashKey(csrfToken),
     username,
+    role: username === configuredAdminUsername(configured) ? "admin" : "viewer",
     expiresAt,
   });
-  return { token, csrfToken, username, expiresAt };
+  return { token, csrfToken, username, role: username === configuredAdminUsername(configured) ? "admin" : "viewer", expiresAt };
 }
 
 function cookieValue(request: Request | NextRequest) {
@@ -175,19 +203,35 @@ async function getSession(request: Request | NextRequest) {
 }
 
 export async function getAuthenticatedUser(request: Request | NextRequest) {
+  const context = await getAuthenticatedContext(request);
+  return context?.username ?? null;
+}
+
+export async function getAuthenticatedContext(request: Request | NextRequest) {
   const session = await getSession(request);
-  return session?.username ?? null;
+  if (!session) return null;
+  return resolveAuthContext(session.username);
 }
 
 export async function requireAuthenticated(request: Request | NextRequest) {
   if (isAuthDisabled()) return null;
   try {
-    const session = await getSession(request);
-    if (!session)
+    const context = await getAuthenticatedContext(request);
+    if (!context)
       return Response.json(
         { success: false, error: "Não autenticado" },
         { status: 401 },
       );
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+      !request.url.includes("/api/auth/logout") &&
+      context.role !== "admin"
+    ) {
+      return Response.json(
+        { success: false, error: "Apenas o administrador pode alterar dados." },
+        { status: 403 },
+      );
+    }
     if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
       const csrfCookie = cookieValueByName(request, CSRF_COOKIE);
       const csrfHeader = request.headers.get("x-csrf-token");
@@ -195,7 +239,7 @@ export async function requireAuthenticated(request: Request | NextRequest) {
         !csrfCookie ||
         !csrfHeader ||
         csrfCookie !== csrfHeader ||
-        !verifyCsrfToken(csrfHeader, session.csrfTokenHash, requiredSecret())
+        !verifyCsrfToken(csrfHeader, (await getSession(request))!.csrfTokenHash, requiredSecret())
       ) {
         return Response.json(
           { success: false, error: "Requisição inválida" },
@@ -220,6 +264,18 @@ export async function requireAuthenticated(request: Request | NextRequest) {
     { success: false, error: "Não autenticado" },
     { status: 401 },
   );
+}
+
+export async function requireAdmin(request: Request | NextRequest) {
+  if (isAuthDisabled()) return null;
+  const unauthorized = await requireAuthenticated(request);
+  if (unauthorized) return unauthorized;
+  const context = await getAuthenticatedContext(request);
+  if (!context)
+    return Response.json({ success: false, error: "NÃ£o autenticado" }, { status: 401 });
+  if (context.role !== "admin")
+    return Response.json({ success: false, error: "Acesso permitido somente ao administrador." }, { status: 403 });
+  return null;
 }
 
 export async function revokeSession(request: Request | NextRequest) {

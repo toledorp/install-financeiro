@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Settings2,
   WalletCards,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -198,6 +199,11 @@ type DashboardBankAccount = {
   banco: string;
   nome: string;
   saldoAtual: number;
+};
+
+type AuthContext = {
+  username: string;
+  role: "admin" | "viewer";
 };
 
 function Brand() {
@@ -409,6 +415,7 @@ export default function Home() {
   const [endDate, setEndDate] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [authContext, setAuthContext] = useState<AuthContext | null>(null);
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -432,7 +439,7 @@ export default function Home() {
 
     async function loadDashboard() {
       try {
-        const [response, transactionsResponse, accountsResponse] =
+        const [response, transactionsResponse, accountsResponse, authResponse] =
           await Promise.all([
             apiFetch("/api/dashboard", {
               cache: "no-store",
@@ -446,12 +453,28 @@ export default function Home() {
               cache: "no-store",
               signal: controller.signal,
             }),
+            apiFetch("/api/auth/me", {
+              cache: "no-store",
+              signal: controller.signal,
+            }),
           ]);
-        const [result, transactionsResult, accountsResult] = await Promise.all([
+        const [result, transactionsResult, accountsResult, authResult] = await Promise.all([
           response.json(),
           transactionsResponse.json(),
           accountsResponse.json(),
+          authResponse.json(),
         ]);
+        if (
+          response.status === 401 ||
+          transactionsResponse.status === 401 ||
+          accountsResponse.status === 401
+        ) {
+          router.replace(`/login?next=${encodeURIComponent("/")}`);
+          return;
+        }
+        if (authResponse.ok && authResult.success && authResult.data) {
+          setAuthContext(authResult.data as AuthContext);
+        }
         if (
           !transactionsResponse.ok ||
           !transactionsResult.success ||
@@ -681,19 +704,24 @@ export default function Home() {
                 }
               >
                 <div className="flex size-9 items-center justify-center rounded-full bg-[#dcece4] text-xs font-semibold text-[#36765d]">
-                  AD
+                  {(authContext?.username.slice(0, 2).toUpperCase() || "US")}
                 </div>
                 <div className="hidden text-left sm:block">
                   <p className="text-xs font-semibold text-[#33463c]">
-                    Administrador
+                    {authContext?.role === "admin" ? "Administrador" : authContext?.username || "Usuário"}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#98a49d]">
-                    Conta principal
+                    {authContext?.role === "admin" ? "Conta principal" : "Somente consulta"}
                   </p>
                 </div>
                 <ChevronDown className="size-4 text-[#a4aea8]" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-44">
+                {authContext?.role === "admin" && (
+                  <DropdownMenuItem onClick={() => router.push("/usuarios")}>
+                    <Users /> Usuários
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={handleLogout} disabled={loggingOut}>
                   <LogOut /> {loggingOut ? "Saindo..." : "Sair"}
                 </DropdownMenuItem>

@@ -7,6 +7,7 @@ import LegacyTransactionForm from "@/components/legacy-transaction-form";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
+import { useAuthContext } from "@/lib/use-auth-context";
 import { parseMoneyInput } from "@/lib/money";
 import { dateToCivilDate } from "@/lib/financial-date";
 
@@ -57,6 +58,7 @@ export default function TransactionForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [legacy, setLegacy] = useState(false);
+  const { canEdit, loading: authLoading } = useAuthContext();
 
   useEffect(() => {
     if (!transactionId) return;
@@ -146,6 +148,10 @@ export default function TransactionForm({
   };
 
   if (legacy || (transactionId && entry && entry.totalPagar == null && entry.totalReceber == null)) return <LegacyTransactionForm transactionId={transactionId} />;
+
+  if (!authLoading && !canEdit) {
+    return <main className="mx-auto max-w-3xl px-4 py-10 text-[#293d35]"><p className="text-sm text-[#a85343]">Acesso somente para consulta.</p><Link href="/lancamentos" className="mt-4 inline-block text-sm font-semibold text-[#35785b]">Voltar aos lançamentos</Link></main>;
+  }
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-10 text-[#293d35]">

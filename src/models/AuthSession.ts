@@ -5,6 +5,7 @@ const AuthSessionSchema = new mongoose.Schema(
     tokenHash: { type: String, required: true, unique: true, index: true },
     csrfTokenHash: { type: String, required: true },
     username: { type: String, required: true, trim: true },
+    role: { type: String, enum: ["admin", "viewer"], default: "viewer" },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
   },

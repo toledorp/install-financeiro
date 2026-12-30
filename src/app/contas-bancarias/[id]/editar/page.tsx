@@ -7,6 +7,7 @@ import { ArrowLeft, BarChart3, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
+import { useAuthContext } from "@/lib/use-auth-context";
 import { Input } from "@/components/ui/input";
 
 type Account = {
@@ -37,6 +38,7 @@ export default function EditarContaPage({
   const [account, setAccount] = useState<Account | null>(null);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const { canEdit, loading: authLoading } = useAuthContext();
   useEffect(() => {
     void params.then(({ id: value }) => {
       setId(value);
@@ -49,6 +51,10 @@ export default function EditarContaPage({
         .catch(() => setMessage("Não foi possível carregar a conta."));
     });
   }, [params]);
+
+  if (!authLoading && !canEdit) {
+    return <main className="mx-auto max-w-3xl px-4 py-10 text-[#293d35]"><Link href="/contas-bancarias" className="text-sm text-[#35785b]">← Contas bancárias</Link><Card className="mt-6"><CardContent className="p-6"><p className="text-sm text-[#a85343]">Acesso somente para consulta.</p></CardContent></Card></main>;
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;

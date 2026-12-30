@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       );
     const response = Response.json({
       success: true,
-      data: { username: session.username },
+      data: { username: session.username, role: session.role },
     });
     response.headers.set(
       "Set-Cookie",

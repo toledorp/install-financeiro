@@ -6,12 +6,14 @@ import CatalogSelect from "@/components/catalog-select";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { apiFetch } from "@/lib/api";
+import { useAuthContext } from "@/lib/use-auth-context";
 import { parseMoneyInput } from "@/lib/money";
 
 export default function ReceivableTransactionForm() {
   const router = useRouter();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const { canEdit, loading: authLoading } = useAuthContext();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,6 +55,10 @@ export default function ReceivableTransactionForm() {
       );
       setSaving(false);
     }
+  }
+
+  if (!authLoading && !canEdit) {
+    return <main className="mx-auto max-w-3xl px-4 py-10 text-[#293d35]"><p className="text-sm text-[#a85343]">Acesso somente para consulta.</p><a href="/lancamentos" className="mt-4 inline-block text-sm font-semibold text-[#35785b]">Voltar aos lançamentos</a></main>;
   }
 
   return (

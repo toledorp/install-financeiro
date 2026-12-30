@@ -22,6 +22,7 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
+      const result = await response.json().catch(() => null);
       if (!response.ok) {
         setError(
           response.status === 401
@@ -33,7 +34,9 @@ export default function LoginPage() {
         return;
       }
       const next = new URLSearchParams(window.location.search).get("next");
-      router.replace(next || "/");
+      const requestedPath = next?.startsWith("/") && !next.startsWith("//") ? next : "/";
+      const isAdmin = result?.data?.role === "admin";
+      router.replace(!isAdmin && requestedPath === "/usuarios" ? "/" : requestedPath);
       router.refresh();
     } catch {
       setError("Não foi possível conectar ao servidor. Tente novamente.");

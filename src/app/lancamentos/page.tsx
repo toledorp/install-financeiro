@@ -6,6 +6,7 @@ import { Upload } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { fromCents, sumCents, toCents } from "@/lib/money";
 import { dateToCivilDate } from "@/lib/financial-date";
+import { useAuthContext } from "@/lib/use-auth-context";
 
 type Entry = {
   _id: string;
@@ -63,6 +64,7 @@ export default function LancamentosPage() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [entryType, setEntryType] = useState<"ambos" | "pagamento" | "recebimento">("ambos");
+  const { canEdit } = useAuthContext();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -163,25 +165,25 @@ export default function LancamentosPage() {
       <div className="my-6 flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold">Lançamentos</h1>
         <div className="flex flex-wrap gap-3">
-          <Link
+          {canEdit && <Link
             href="/importacao-csv"
             className="inline-flex items-center gap-2 rounded border border-[#205b4f] px-4 py-2 text-[#205b4f]"
           >
             <Upload className="size-4" />
             Importar planilha
-          </Link>
-          <Link
+          </Link>}
+          {canEdit && <Link
             href="/lancamentos/pagamentos"
             className="rounded bg-[#205b4f] px-4 py-2 text-white"
           >
             Novo pagamento
-          </Link>
-          <Link
+          </Link>}
+          {canEdit && <Link
             href="/lancamentos/recebimentos/novo"
             className="rounded border border-[#205b4f] px-4 py-2 text-[#205b4f]"
           >
             Novo recebimento
-          </Link>
+          </Link>}
         </div>
       </div>
       {error && (
@@ -192,14 +194,16 @@ export default function LancamentosPage() {
       {!items && !error && <p role="status">Carregando lançamentos...</p>}
       {items && (
         <>
-          {items.some((item) => item.revisaoClassificacao) && (
+          {canEdit && items.some((item) => item.revisaoClassificacao) && (
             <section className="mb-6 rounded border bg-white p-4" aria-label="Pendentes de revisão">
               <h2 className="font-semibold">Pendentes de revisão</h2>
               {items.filter((item) => item.revisaoClassificacao).map((item) => (
                 <div key={item._id} className="my-3 flex flex-wrap items-center gap-3">
                   <span>{item.descricao} {item.revisaoClassificacaoMotivo && `- ${item.revisaoClassificacaoMotivo}`}</span>
+                  {canEdit && <>
                   <Link href={`/lancamentos/${encodeURIComponent(item._id)}/editar`}>Editar classificação</Link>
                   <button disabled={!!reviewingId} onClick={() => void completeReview(item)}>Concluir revisão</button>
+                  </>}
                 </div>
               ))}
             </section>
@@ -316,7 +320,7 @@ export default function LancamentosPage() {
                         ? "Atrasado"
                         : item.status || "—"}
                     </td>
-                    <td className="p-3 whitespace-nowrap">
+                    {canEdit && <td className="p-3 whitespace-nowrap">
                       <Link
                         className="text-[#35785b]"
                         href={`/lancamentos/${encodeURIComponent(item._id)}/editar`}
@@ -330,7 +334,7 @@ export default function LancamentosPage() {
                       >
                         Excluir
                       </button>
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
+import { useAuthContext } from "@/lib/use-auth-context";
 
 type BankAccount = {
   _id: string;
@@ -44,6 +45,7 @@ export default function ContasBancariasPage() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const { canEdit } = useAuthContext();
 
   async function loadAccounts() {
     setState("loading");
@@ -164,7 +166,7 @@ export default function ContasBancariasPage() {
           </p>
         </div>
         <div className="grid gap-6 xl:grid-cols-[1fr_1.4fr]">
-          <Card className="rounded-lg border border-[#e7ece9] py-0 ring-0">
+          {canEdit ? <Card className="rounded-lg border border-[#e7ece9] py-0 ring-0">
             <CardContent className="p-5 sm:p-6">
               <h2 className="text-[15px] font-semibold">Nova conta</h2>
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -250,7 +252,7 @@ export default function ContasBancariasPage() {
                 </Button>
               </form>
             </CardContent>
-          </Card>
+          </Card> : <Card className="rounded-lg border border-[#e7ece9] py-0 ring-0"><CardContent className="p-6"><p className="text-sm text-[#718078]">Acesso somente para consulta.</p></CardContent></Card>}
           <Card className="rounded-lg border border-[#e7ece9] py-0 ring-0">
             <CardContent className="p-0">
               <div className="flex items-center justify-between border-b border-[#edf1ee] px-5 py-5 sm:px-6">
@@ -308,13 +310,13 @@ export default function ContasBancariasPage() {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-end gap-3 text-right">
-                        <Link
+                        {canEdit && <Link
                           href={`/contas-bancarias/${account._id}/editar`}
                           className="text-xs font-semibold text-[#35785b] hover:underline"
                         >
                           Editar
-                        </Link>
-                        <Button
+                        </Link>}
+                        {canEdit && <Button
                           type="button"
                           variant="destructive"
                           size="sm"
@@ -326,7 +328,7 @@ export default function ContasBancariasPage() {
                           <span className="sr-only sm:not-sr-only">
                             Excluir
                           </span>
-                        </Button>
+                        </Button>}
                         <p className="text-sm font-semibold text-[#2e7055]">
                           {currency.format(account.saldoAtual || 0)}
                         </p>
