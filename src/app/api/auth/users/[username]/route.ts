@@ -1,5 +1,3 @@
-import mongoose from "mongoose";
-
 import { hashPassword } from "@/lib/auth-crypto";
 import { requireAdmin } from "@/lib/auth";
 import AuthUser from "@/models/AuthUser";

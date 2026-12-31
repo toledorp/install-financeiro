@@ -15,8 +15,8 @@ const AuthUserSchema = new mongoose.Schema(
 
 export type AuthUserData = mongoose.InferSchemaType<typeof AuthUserSchema>;
 
-const AuthUser =
-  (mongoose.models.AuthUser as mongoose.Model<AuthUserData> | undefined) ||
-  mongoose.model("AuthUser", AuthUserSchema);
+const AuthUser: mongoose.Model<AuthUserData> =
+  (mongoose.models.AuthUser as mongoose.Model<AuthUserData> | undefined) ??
+  mongoose.model<AuthUserData>("AuthUser", AuthUserSchema);
 
 export default AuthUser;

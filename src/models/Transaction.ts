@@ -77,9 +77,8 @@ export type TransactionData = mongoose.InferSchemaType<
   typeof TransactionSchema
 >;
 
-const Transaction =
-  (mongoose.models.Transaction as
-    mongoose.Model<TransactionData> | undefined) ||
-  mongoose.model("Transaction", TransactionSchema);
+const Transaction: mongoose.Model<TransactionData> =
+  (mongoose.models.Transaction as mongoose.Model<TransactionData> | undefined) ??
+  mongoose.model<TransactionData>("Transaction", TransactionSchema);
 
 export default Transaction;

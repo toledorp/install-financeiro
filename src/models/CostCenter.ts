@@ -10,8 +10,8 @@ const CostCenterSchema = new mongoose.Schema(
 
 export type CostCenterData = mongoose.InferSchemaType<typeof CostCenterSchema>;
 
-const CostCenter =
-  (mongoose.models.CostCenter as mongoose.Model<CostCenterData> | undefined) ||
-  mongoose.model("CostCenter", CostCenterSchema);
+const CostCenter: mongoose.Model<CostCenterData> =
+  (mongoose.models.CostCenter as mongoose.Model<CostCenterData> | undefined) ??
+  mongoose.model<CostCenterData>("CostCenter", CostCenterSchema);
 
 export default CostCenter;

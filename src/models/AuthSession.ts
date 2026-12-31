@@ -14,9 +14,10 @@ const AuthSessionSchema = new mongoose.Schema(
 
 AuthSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-const AuthSession =
-  (mongoose.models.AuthSession as mongoose.Model<
-    mongoose.InferSchemaType<typeof AuthSessionSchema>
-  > | undefined) || mongoose.model("AuthSession", AuthSessionSchema);
+type AuthSessionData = mongoose.InferSchemaType<typeof AuthSessionSchema>;
+
+const AuthSession: mongoose.Model<AuthSessionData> =
+  (mongoose.models.AuthSession as mongoose.Model<AuthSessionData> | undefined) ??
+  mongoose.model<AuthSessionData>("AuthSession", AuthSessionSchema);
 
 export default AuthSession;

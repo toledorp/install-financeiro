@@ -10,9 +10,10 @@ const AuthRateLimitSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-const AuthRateLimit =
-  (mongoose.models.AuthRateLimit as mongoose.Model<
-    mongoose.InferSchemaType<typeof AuthRateLimitSchema>
-  > | undefined) || mongoose.model("AuthRateLimit", AuthRateLimitSchema);
+type AuthRateLimitData = mongoose.InferSchemaType<typeof AuthRateLimitSchema>;
+
+const AuthRateLimit: mongoose.Model<AuthRateLimitData> =
+  (mongoose.models.AuthRateLimit as mongoose.Model<AuthRateLimitData> | undefined) ??
+  mongoose.model<AuthRateLimitData>("AuthRateLimit", AuthRateLimitSchema);
 
 export default AuthRateLimit;

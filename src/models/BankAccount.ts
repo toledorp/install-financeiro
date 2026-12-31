@@ -22,9 +22,8 @@ export type BankAccountData = mongoose.InferSchemaType<
   typeof BankAccountSchema
 >;
 
-const BankAccount =
-  (mongoose.models.BankAccount as
-    mongoose.Model<BankAccountData> | undefined) ||
-  mongoose.model("BankAccount", BankAccountSchema);
+const BankAccount: mongoose.Model<BankAccountData> =
+  (mongoose.models.BankAccount as mongoose.Model<BankAccountData> | undefined) ??
+  mongoose.model<BankAccountData>("BankAccount", BankAccountSchema);
 
 export default BankAccount;

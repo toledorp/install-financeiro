@@ -10,8 +10,8 @@ const ChartAccountSchema = new mongoose.Schema(
 
 export type ChartAccountData = mongoose.InferSchemaType<typeof ChartAccountSchema>;
 
-const ChartAccount =
-  (mongoose.models.ChartAccount as mongoose.Model<ChartAccountData> | undefined) ||
-  mongoose.model("ChartAccount", ChartAccountSchema);
+const ChartAccount: mongoose.Model<ChartAccountData> =
+  (mongoose.models.ChartAccount as mongoose.Model<ChartAccountData> | undefined) ??
+  mongoose.model<ChartAccountData>("ChartAccount", ChartAccountSchema);
 
 export default ChartAccount;
