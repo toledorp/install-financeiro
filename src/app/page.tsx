@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -30,6 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
+import logoImage from "../../logo.png";
 import { fromCents, sumCents, subtractCents, toCents } from "@/lib/money";
 import {
   dateToCivilDate,
@@ -354,9 +356,13 @@ function SidebarContent({
       </div>
       <div className="mt-auto px-5 pt-10">
         <div className="flex items-center gap-3 border-t border-[#edf0ee] pt-5">
-          <div className="flex size-9 items-center justify-center rounded-md bg-[#e8f1ed] text-xs font-bold text-[#31735b]">
-            IN
-          </div>
+          <Image
+            src={logoImage}
+            alt="Logo INSTALL"
+            width={36}
+            height={36}
+            className="size-9 rounded-md object-contain"
+          />
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-[#35463f]">
               INSTALL
