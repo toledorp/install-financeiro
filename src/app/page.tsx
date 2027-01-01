@@ -404,6 +404,86 @@ function MetricCard({
   );
 }
 
+function compactCurrency(value: number) {
+  const absolute = Math.abs(value);
+  if (absolute >= 1_000_000)
+    return `R$ ${(value / 1_000_000).toFixed(1).replace(".", ",")} mi`;
+  if (absolute >= 1_000)
+    return `R$ ${(value / 1_000).toFixed(0).replace(".", ",")} mil`;
+  return currency.format(value);
+}
+
+function FinancialCharts({
+  transactions,
+  state,
+}: {
+  transactions: DashboardTransaction[];
+  state: DashboardState;
+}) {
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - (5 - index));
+    const entries = transactions.filter((item) => {
+      const financialDate = item.status === "Pago" ? item.dataPagamento : item.dataVencimento;
+      if (!financialDate) return false;
+      try {
+        const [year, month] = dateToCivilDate(financialDate).split("-").map(Number);
+        return year === date.getFullYear() && month === date.getMonth() + 1;
+      } catch { return false; }
+    });
+    return {
+      label: date.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
+      receitas: entries.filter((item) => item.tipo === "Receita").reduce((sum, item) => sum + item.valor, 0),
+      despesas: entries.filter((item) => item.tipo === "Despesa").reduce((sum, item) => sum + item.valor, 0),
+    };
+  });
+  const maxMonthValue = Math.max(...months.flatMap((month) => [month.receitas, month.despesas]), 1);
+  const statuses = [
+    { label: "Pagos", value: transactions.filter((item) => item.status === "Pago").reduce((sum, item) => sum + item.valor, 0), color: "#2d8b68" },
+    { label: "Em aberto", value: transactions.filter((item) => item.status === "Aberto").reduce((sum, item) => sum + item.valor, 0), color: "#d6a44b" },
+    { label: "Vencidos", value: transactions.filter((item) => item.status === "Vencido").reduce((sum, item) => sum + item.valor, 0), color: "#cf7258" },
+  ];
+  const statusTotal = statuses.reduce((sum, item) => sum + item.value, 0);
+  let statusOffset = 0;
+  const donutStops = statuses.map((item) => {
+    const start = statusTotal ? (statusOffset / statusTotal) * 100 : 0;
+    statusOffset += item.value;
+    const end = statusTotal ? (statusOffset / statusTotal) * 100 : 100;
+    return `${item.color} ${start}% ${end}%`;
+  });
+  const kpis = state.status === "success" ? [
+    ["Receitas recebidas", state.data.receitasRecebidas, "text-[#2d8b68]"],
+    ["Despesas pagas", state.data.despesasPagas, "text-[#c66b4e]"],
+    ["Resultado realizado", state.data.resultadoRealizado, "text-[#357f78]"],
+    ["Lançamentos", state.data.totalLancamentos, "text-[#557895]"],
+  ] as const : [];
+
+  return (
+    <section aria-label="Gráficos financeiros" className="mt-4 space-y-5">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(300px,0.8fr)]">
+        <section className="rounded-lg border border-[#e7ece9] bg-white p-5 shadow-[0_2px_8px_rgba(27,54,43,0.025)] sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div><h2 className="text-[15px] font-semibold text-[#263b33]">Fluxo financeiro</h2><p className="mt-1 text-xs text-[#718078]">Receitas e despesas dos últimos 6 meses</p></div>
+            <div className="flex gap-4 text-[11px] text-[#718078]"><span className="flex items-center gap-1.5"><i className="size-2 rounded-full bg-[#2d8b68]" /> Receitas</span><span className="flex items-center gap-1.5"><i className="size-2 rounded-full bg-[#cf7258]" /> Despesas</span></div>
+          </div>
+          <div className="mt-6 grid grid-cols-[42px_1fr] gap-3">
+            <div className="flex h-[220px] flex-col justify-between pb-6 text-[10px] text-[#9aa69f]"><span>{compactCurrency(maxMonthValue)}</span><span>{compactCurrency(maxMonthValue / 2)}</span><span>R$ 0</span></div>
+            <div className="relative h-[220px]"><div className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-[#e9efeb]" /><div className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-[#e9efeb]" /><div className="pointer-events-none absolute inset-x-0 bottom-6 border-t border-[#dfe8e2]" />
+              <div className="relative flex h-full items-end justify-around gap-2 sm:gap-5">{months.map((month) => <div key={month.label} className="relative flex h-full flex-1 items-end justify-center gap-1.5 sm:gap-2"><div title={`Receitas: ${currency.format(month.receitas)}`} className="w-1/2 max-w-7 rounded-t-sm bg-[#2d8b68] transition-all" style={{ height: `${Math.max((month.receitas / maxMonthValue) * 176, month.receitas ? 4 : 0)}px` }} /><div title={`Despesas: ${currency.format(month.despesas)}`} className="w-1/2 max-w-7 rounded-t-sm bg-[#cf7258] transition-all" style={{ height: `${Math.max((month.despesas / maxMonthValue) * 176, month.despesas ? 4 : 0)}px` }} /><span className="absolute bottom-0 translate-y-full text-[10px] capitalize text-[#89968f]">{month.label}</span></div>)}</div>
+            </div>
+          </div>
+        </section>
+        <section className="rounded-lg border border-[#e7ece9] bg-white p-5 shadow-[0_2px_8px_rgba(27,54,43,0.025)] sm:p-6">
+          <h2 className="text-[15px] font-semibold text-[#263b33]">Situação financeira</h2><p className="mt-1 text-xs text-[#718078]">Distribuição por status dos lançamentos</p>
+          <div className="mt-6 flex items-center gap-5"><div className="relative size-32 shrink-0 rounded-full" style={{ background: statusTotal ? `conic-gradient(${donutStops.join(", ")})` : "#edf2ef" }} aria-label="Gráfico de situação financeira"><div className="absolute inset-[22px] flex flex-col items-center justify-center rounded-full bg-white"><span className="text-lg font-semibold text-[#263b33]">{transactions.length}</span><span className="text-[10px] text-[#89968f]">lançamentos</span></div></div><div className="min-w-0 space-y-3">{statuses.map((item) => <div key={item.label} className="flex items-center justify-between gap-4 text-xs"><span className="flex items-center gap-2 text-[#718078]"><i className="size-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</span><strong className="text-right text-[#354a3e]">{currency.format(item.value)}</strong></div>)}</div></div>
+        </section>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{kpis.map(([label, value, color]) => <div key={label} className="rounded-lg border border-[#e7ece9] bg-white px-4 py-3"><p className="text-[11px] text-[#87958d]">{label}</p><p className={`mt-1 truncate text-base font-semibold ${color}`}>{label === "Lançamentos" ? numberFormatter.format(value) : currency.format(value)}</p></div>)}</div>
+    </section>
+  );
+}
+
 export default function Home() {
   const router = useRouter();
   const [state, setState] = useState<DashboardState>({ status: "loading" });
@@ -853,18 +933,10 @@ export default function Home() {
               </p>
             </div>
           </div>
-          <section
-            aria-label="Indicadores financeiros"
-            className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5"
-          >
-            {metrics.map((metric) => (
-              <MetricCard
-                key={metric.label}
-                metric={metric}
-                state={visibleState}
-              />
-            ))}
-          </section>
+          <FinancialCharts
+            transactions={visibleTransactions}
+            state={visibleState}
+          />
           <p className="mt-3 text-xs text-[#718078]">
             Receitas, despesas e resultado consideram apenas lançamentos desses
             O resultado realizado considera apenas pagamentos e recebimentos
