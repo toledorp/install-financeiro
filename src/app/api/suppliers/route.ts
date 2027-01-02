@@ -12,7 +12,8 @@ export async function GET(request: Request) {
     await connectDB();
     const data = await Supplier.find({ ativo: true }).sort({ nomeRazaoSocial: 1 }).lean();
     return Response.json({ success: true, count: data.length, data });
-  } catch {
+  } catch (error) {
+    console.error("[api/suppliers GET] request failed", error);
     return Response.json(
       { success: false, error: "Não foi possível carregar os fornecedores." },
       { status: 500 },
@@ -27,7 +28,8 @@ export async function POST(request: Request) {
   let body: unknown;
   try {
     body = await request.json();
-  } catch {
+  } catch (error) {
+    console.error("[api/suppliers POST] invalid JSON", error);
     return Response.json(
       { success: false, error: "JSON inválido." },
       { status: 400 },
