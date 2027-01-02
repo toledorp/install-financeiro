@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, BarChart3, Download, RefreshCw } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  Download,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
@@ -82,8 +88,10 @@ export default function BankReportPage() {
   const [endDate, setEndDate] = useState("");
   const [error, setError] = useState("");
   const [usingDemo, setUsingDemo] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   async function load() {
+    setLoading(true);
     try {
       const [accountsResponse, transactionsResponse] = await Promise.all([
         apiFetch("/api/bank-accounts", { cache: "no-store" }),
@@ -96,8 +104,10 @@ export default function BankReportPage() {
       if (
         !accountsResponse.ok ||
         !accountsResult.success ||
+        !Array.isArray(accountsResult.data) ||
         !transactionsResponse.ok ||
-        !transactionsResult.success
+        !transactionsResult.success ||
+        !Array.isArray(transactionsResult.data)
       )
         throw new Error();
       setAccounts(accountsResult.data);
@@ -105,6 +115,8 @@ export default function BankReportPage() {
       setError("");
     } catch {
       setError("Não foi possível carregar o relatório.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -120,6 +132,7 @@ export default function BankReportPage() {
     setEndDate("");
     setError("");
     setUsingDemo(true);
+    setLoading(false);
   }
 
   function useRealData() {
@@ -213,6 +226,7 @@ export default function BankReportPage() {
             </Button>
             <Button
               onClick={exportCsv}
+              disabled={loading || movements.length === 0}
               className="bg-[#205b4f] hover:bg-[#174b3f]"
             >
               <Download className="size-4" /> Exportar CSV
@@ -233,7 +247,7 @@ export default function BankReportPage() {
                 onChange={(event) => setAccountId(event.target.value)}
                 className="mt-1.5 h-10 w-full rounded-md border border-[#dfe8e2] bg-white px-3 text-sm"
               >
-                <option value="">Todos os bancos</option>
+                <option value="">Todos os bancos (consolidado)</option>
                 {accounts.map((account) => (
                   <option key={account._id} value={account._id}>
                     {account.banco} · {account.nome}
@@ -262,7 +276,23 @@ export default function BankReportPage() {
             </label>
           </CardContent>
         </Card>
+        {(accountId || startDate || endDate) && (
+          <button
+            type="button"
+            onClick={() => {
+              setAccountId("");
+              setStartDate("");
+              setEndDate("");
+            }}
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#55796a] hover:text-[#205b4f]"
+          >
+            <X className="size-3.5" /> Limpar filtros
+          </button>
+        )}
         {error && <p className="mt-4 text-sm text-[#a85343]">{error}</p>}
+        {loading && (
+          <p className="mt-5 text-sm text-[#718078]">Carregando movimentações...</p>
+        )}
         <section className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             ["Saldo inicial", summary.saldoInicial],

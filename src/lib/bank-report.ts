@@ -49,7 +49,11 @@ export function getBankMovements(
   return transactions.flatMap((item) => {
     if (!isCanonicalTransfer(item, transactions)) return [];
     if (item.totalPagar != null || item.totalReceber != null) {
-      if (accountId && item.bankAccountId !== accountId) return [];
+      if (
+        accountId &&
+        String(item.bankAccountId ?? "") !== String(accountId)
+      )
+        return [];
       return [
         { date: item.dataPagamento, value: item.totalPagar, direction: "Saída", sign: -1 },
         { date: item.dataRecebimento, value: item.totalReceber, direction: "Entrada", sign: 1 },
@@ -78,12 +82,35 @@ export function getBankMovements(
       return [];
     if (
       accountId &&
-      item.bankAccountId !== accountId &&
-      item.bankAccountDestinoId !== accountId
+      String(item.bankAccountId ?? "") !== String(accountId) &&
+      String(item.bankAccountDestinoId ?? "") !== String(accountId)
     )
       return [];
     const valueCents = tryToCents(item.valor);
     if (valueCents === null) return [];
+
+    if (
+      !accountId &&
+      item.tipo === "Transferencia" &&
+      item.bankAccountId &&
+      item.bankAccountDestinoId
+    ) {
+      return [
+        {
+          ...item,
+          date,
+          direction: "Saída",
+          signedValue: fromCents(-valueCents),
+        },
+        {
+          ...item,
+          date,
+          direction: "Entrada",
+          signedValue: fromCents(valueCents),
+        },
+      ];
+    }
+
     let direction =
       item.tipo === "Receita"
         ? "Entrada"
@@ -92,7 +119,10 @@ export function getBankMovements(
           : item.tipo || "Movimentação";
     let signedCents = item.tipo === "Despesa" ? -valueCents : valueCents;
     if (item.tipo === "Transferencia") {
-      direction = item.bankAccountDestinoId === accountId ? "Entrada" : "Saída";
+      direction =
+        String(item.bankAccountDestinoId ?? "") === String(accountId)
+          ? "Entrada"
+          : "Saída";
       signedCents = direction === "Saída" ? -valueCents : valueCents;
     }
     return [{ ...item, date, direction, signedValue: fromCents(signedCents) }];

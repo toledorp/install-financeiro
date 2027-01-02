@@ -17,6 +17,6 @@ test("MVP mantém funcionalidades avançadas desabilitadas por padrão", () => {
 test("identifica páginas avançadas que devem ser bloqueadas", () => {
   assert.equal(disabledFeatureForPath("/importacao-csv"), "importacao");
   assert.equal(disabledFeatureForPath("/conciliacao"), "conciliacao");
-  assert.equal(disabledFeatureForPath("/relatorios/bancos"), "demonstracao");
+  assert.equal(disabledFeatureForPath("/relatorios/bancos"), null);
   assert.equal(disabledFeatureForPath("/lancamentos"), null);
 });
