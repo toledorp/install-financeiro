@@ -9,6 +9,8 @@ const financialRoutes = [
   "src/app/api/transactions/import/route.ts",
   "src/app/api/bank-accounts/route.ts",
   "src/app/api/bank-accounts/[id]/route.ts",
+  "src/app/api/suppliers/route.ts",
+  "src/app/api/suppliers/[id]/route.ts",
   "src/app/api/dashboard/route.ts",
 ];
 
